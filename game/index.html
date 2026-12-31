@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Boat Rally</title>
+<meta name="claude:search" content="Boat Rally is a 3D boat racing game played in the browser. Race 5 to 10 boats on twelve courses, from Colorado River rapids to an arctic strait and a storm harbor, follow a twelve-race story season, and spend winnings on hulls, engines, liveries and wings in the garage. Bold regatta-poster look with realistic water. Also known as: speedboat racing, powerboat arcade racer, water racing game.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Big+Shoulders+Display:wght@700;900&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","game/":"./js/"}}</script>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Boat Rally game view"></canvas>
+<div id="hud" hidden></div>
+<div id="ui"></div>
+<div id="touch" hidden></div>
+<div id="load"><div><h1>Boat Rally</h1><p id="loadMap">The Meridian Cup</p><div class="bar"><i id="loadBar"></i></div><p id="loadText">Loading the engine</p></div></div>
+<script type="module">
+const fail = (e) => { document.getElementById('loadText').textContent = 'The game could not start: ' + (e?.message || e) + '. It needs a recent browser with WebGL 2 and hardware acceleration turned on.'; };
+import('game/main.js').then((m) => m.boot()).catch(fail);
+</script>
+</body>
+</html>

@@ -1,0 +1,66 @@
+# Boat Rally
+
+A 3D boat racing game for the browser. Race 5 to 10 boats over twelve courses, follow a twelve-race story season, and spend your winnings on hulls, parts, paint and mods.
+
+## Play
+
+Run it as a Streamlit app:
+
+```
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+Or without Streamlit, from the `game` folder:
+
+```
+python -m http.server 8000
+```
+
+then open http://localhost:8000. It needs a recent browser with WebGL 2, and an internet connection the first time to fetch Three.js and the fonts.
+
+## Put it online with Streamlit
+
+1. Sign in at https://share.streamlit.io with the GitHub account that owns this repository.
+2. Choose **Create app**, then deploy from GitHub.
+3. Pick this repository, branch `main`, main file `app.py`, and choose **Deploy**.
+
+Every push to `main` updates the live app. The 3D work runs on the player's own graphics card, so the free Streamlit tier is enough.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| W A S D or arrows | Drive |
+| Space | Hold to drift, which refills nitro |
+| Shift | Nitro |
+| C | Change camera |
+| B | Look back |
+| R | Reset boat |
+| Esc | Pause |
+
+Gamepads work, and phones get on-screen buttons. Press the throttle just before Go for a flying start.
+
+## Courses
+
+Mountain Range, Colorado River, Beach Side, City Escape, Grand Canyon, Amazon, Frostbite Strait, Emberfall Caldera, Sunken Temple, Lantern Lake, Firefly Bayou and Tempest Harbor.
+
+## Change the game
+
+| File | What it holds |
+| --- | --- |
+| `game/js/story.js` | Dialogue, rivals, race order, prizes and bonuses |
+| `game/js/parts.js` | Boats, upgrade parts, paint, mods and prices |
+| `game/js/maps.js` | Course shapes, light, water, scenery and color grading |
+| `game/js/boat.js` | Boat models and handling |
+| `game/js/race.js` | Rival driving, difficulty, positions and cameras |
+| `game/js/engine.js` | Graphics quality levels |
+| `game/js/water.js`, `sky.js`, `terrain.js`, `props.js`, `post.js` | The look: water, sky and light, land, trees and buildings, screen effects |
+
+There is no build step and there are no image, model or sound files. Everything is generated in code when a course loads.
+
+## Good to know
+
+- Progress is saved in the player's browser. Clearing site data clears the career.
+- If the game runs slowly, choose Low or Medium under Settings and controls. The game also lowers its resolution by itself to hold a smooth frame rate.
+- The sky light is a high dynamic range sky generated for each course, not a photographed HDRI file.
