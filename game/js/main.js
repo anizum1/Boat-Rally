@@ -12,19 +12,26 @@ import { Sound } from 'game/audio.js';
 import { UI, $, clock } from 'game/ui.js';
 import { clamp, damp } from 'game/noise.js';
 
+const STEP = 1 / 60;
+// Picks a starting graphics level from the graphics card's name.
+function gpuLevel(touch) {
+  let n = ''; try { const g = document.createElement('canvas').getContext('webgl2'), x = g.getExtension('WEBGL_debug_renderer_info'); n = g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER) || ''; g.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* the engine reports missing WebGL itself */ }
+  const soft = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(n), strong = /rtx|rx \d{4}|(gtx|geforce)[^0-9]*(1[06-9]|[2-5]0)\d\d|apple m\d+ (pro|max|ultra)|arc.{0,6} [ab]\d{3}/i.test(n), weak = /hd graphics|uhd graphics|mali|adreno|powervr|gt \d{3}\b|mx\d{3}/i.test(n); return { name: n.replace(/^ANGLE \((.*)\)$/, '$1').replace(/(direct3d|opengl|vulkan|metal).*$/i, '').replace(/^[^,]*, /, '').replace(/\(0x[0-9a-f]+\)|[, ]+$/gi, '').trim(), soft, level: soft || touch || weak ? 'low' : strong ? 'high' : 'medium' };
+}
+
 class App {
   constructor() {
     this.save = new Save(); this.sound = new Sound(); this.input = new Input(); this.v3 = new THREE.Vector3(); this.mode = 'menu'; this.paused = false; this.orbit = { a: 2.45, h: 2.5, d: 9.4, drag: 0 }; const mm = (q) => matchMedia(q).matches; this.touch = mm('(pointer: coarse)'); this.rm = mm('(prefers-reduced-motion: reduce)');
-    const s = this.save.d.set, forced = location.hash.match(/^#q-(low|medium|high|ultra)$/); this.eng = new Engine($('#view'), forced ? forced[1] : s.quality || (this.touch ? 'low' : (navigator.hardwareConcurrency || 4) >= 8 ? 'high' : 'medium')); this.eng.onThunder = () => this.mode === 'race' && this.sound.thunder(); this.ui = new UI(this); this.input.press = (c) => this.key(c); this.input.buildTouch($('#touch')); this.applySettings();
+    const s = this.save.d.set, forced = location.hash.match(/^#q-(low|medium|high|ultra)$/); this.gpu = gpuLevel(this.touch); this.eng = new Engine($('#view'), forced ? forced[1] : s.quality || this.gpu.level); this.eng.setSave(forced ? 0 : Math.max(0, (s.save || 0) - 1)); this.eng.onSave = (k) => { this.save.d.set.save = k; this.save.local(); }; this.eng.onThunder = () => this.mode === 'race' && this.sound.thunder(); this.ui = new UI(this); this.input.press = (c) => this.key(c); this.input.buildTouch($('#touch')); this.applySettings();
     for (const e of ['pointerup', 'keydown', 'click']) addEventListener(e, () => this.sound.unlock()); addEventListener('resize', () => this.eng.resize()); document.addEventListener('visibilitychange', () => { if (document.hidden) { if (this.mode === 'race' && !this.paused && this.race?.state !== 'done') this.pause(); this.sound.ctx?.suspend(); } else this.sound.ctx?.resume(); }); addEventListener('contextmenu', (e) => e.preventDefault());
     const v = $('#ui'); let px = null; addEventListener('pointerdown', (e) => { if (this.mode === 'menu' && !e.target.closest('.panel,button,.box,.sheet')) px = e.clientX; if (e.pointerType === 'touch') this.setTouch(true); }); addEventListener('pointermove', (e) => { if (px !== null) { this.orbit.a -= (e.clientX - px) * 0.008; px = e.clientX; this.orbit.drag = 2.5; } }); addEventListener('pointerup', () => { px = null; }); void v;
     $('#view').addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.ui.toast('The graphics driver stopped. Reload the page and pick a lower graphics setting.'); });
   }
   setTouch(on) { this.input.touch = on; $('#touch').hidden = !(on && this.mode === 'race' && !this.paused); }
-  applySettings() { const s = this.save.d.set; this.sound.setVol(s.sfx, s.music); if (s.quality && s.quality !== this.eng.qName) this.eng.setQuality(s.quality); this.eng.post.mbOn = s.blur && !this.rm; if (this.race) this.race.o.reduced = this.rm || !s.shake; }
+  applySettings() { const s = this.save.d.set; this.sound.setVol(s.sfx, s.music); if (s.quality && s.quality !== this.eng.qName) { this.eng.setQuality(s.quality); s.save = 0; } this.eng.capped = s.cap !== false; this.eng.post.mbOn = s.blur && !this.rm; if (this.race) this.race.o.reduced = this.rm || !s.shake; }
   progress(f, t) { $('#loadBar').style.width = `${clamp(f) * 100}%`; if (t) $('#loadText').textContent = t; }
   async loading(map, name) { this.busy = true; $('#loadMap').textContent = name; this.progress(0.02, 'Getting ready'); $('#load').classList.remove('off'); await new Promise((r) => setTimeout(r, 60)); this.clearRace(); if (this.show) { this.show.mesh.userData.dispose(); this.show = null; } await this.eng.load(map, (f, t) => this.progress(f, t)); }
-  loaded() { this.progress(1, 'Go'); this.last = performance.now(); this.busy = false; setTimeout(() => $('#load').classList.add('off'), 120); }
+  loaded() { this.eng.warm(this.race?.boats); this.progress(1, 'Go'); this.acc = 0; this.last = performance.now(); this.busy = false; setTimeout(() => $('#load').classList.add('off'), 120); }
   clearRace() { if (this.race) { this.race.dispose(); this.race = null; } this.ui.hudEnd(); $('#touch').hidden = true; }
 
   async menu(screen) { if (this.busy) return; this.paused = false; this.ui.clear(); if (this.eng.map !== MARINA || !this.eng.world) { await this.loading(MARINA, 'Home cove'); this.loaded(); } this.mode = 'menu'; this.showBoat(this.save.build); this.ui[screen || 'home'](); }
@@ -55,11 +62,18 @@ class App {
   step(dt) {
     const E = this.eng, i = this.input; i.update(dt);
     if (this.mode === 'race' && this.race) {
-      const R = this.race; if (this.paused) { return; } if (R.state === 'intro' && (this.introT -= dt) <= 0) R.start(); R.update(dt, i); if (R.state === 'done' && !this.shown && (this.resT -= dt) <= 0) this.finish(); const b = R.me; E.render(dt, R.boats, b, Math.sin(b.heading), Math.cos(b.heading)); if (!this.shown) this.ui.hudUpdate(R, dt, 1000 / E.ft); this.sound.update(b, R.boats.filter((x) => x !== b), E.cam, R.state !== 'intro', E.map.weather);
+      const R = this.race; if (this.paused) { return; } if (R.state === 'intro' && (this.introT -= dt) <= 0) R.start(); this.acc = Math.min((this.acc || 0) + dt, 5 * STEP); let n = 0; while (this.acc >= STEP - 1e-6) { this.acc = Math.max(0, this.acc - STEP); R.update(STEP, i); E.simTime += STEP; R.keep(); n++; } const mix = this.acc / STEP; R.blend(mix); E.time = E.simTime - STEP * (1 - mix); if (R.state === 'done' && !this.shown && (this.resT -= dt) <= 0) this.finish(); const b = R.me; E.render(dt, R.boats, b.mesh.position, Math.sin(b.mesh.rotation.y), Math.cos(b.mesh.rotation.y), n); if (!this.shown) this.ui.hudUpdate(R, dt, 1000 / E.ft); this.sound.update(b, R.others ??= R.boats.filter((x) => x !== b), E.cam, R.state !== 'intro', E.map.weather);
     } else if (this.show) {
-      const b = this.show, O = this.orbit, g = this.ui.screen === 'garage', t = E.time + dt; this.shown = false; O.drag = Math.max(0, O.drag - dt); if (!O.drag && !this.rm) O.a += dt * (g ? 0.16 : 0.05); b.step(dt, E.world, t); b.x = 64; b.z = -18; b.vx = b.vz = 0; b.sync(E.world); O.d = damp(O.d, g ? 9.2 : 11.5, 3, dt); O.h = damp(O.h, g ? 2.5 : 2.1, 3, dt); O.s = damp(O.s ?? 0, 1, 3, dt); const c = E.cam, w = innerWidth, h = innerHeight, wide = w > 820; const ox = wide ? (g ? 195 : -w * 0.2) : 0, oy = wide ? 0 : g ? h * 0.24 : -h * 0.02; c.position.set(b.x + Math.sin(O.a) * O.d * (wide ? 1 : g ? 2.1 : 1.35), O.h, b.z + Math.cos(O.a) * O.d * (wide ? 1 : g ? 2.1 : 1.35)); c.fov = 42; c.setViewOffset(w, h, ox, oy, w, h); c.lookAt(b.x, 0.75, b.z); c.updateProjectionMatrix(); E.post.boost = 0; E.render(dt, [b], b, 0, 0); c.clearViewOffset(); this.sound.update(null, [], null, false, '');
+      const b = this.show, O = this.orbit, g = this.ui.screen === 'garage', t = E.time + dt; this.shown = false; O.drag = Math.max(0, O.drag - dt); if (!O.drag && !this.rm) O.a += dt * (g ? 0.16 : 0.05); b.step(dt, E.world, t); b.x = 64; b.z = -18; b.vx = b.vz = 0; b.sync(E.world); O.d = damp(O.d, g ? 9.2 : 11.5, 3, dt); O.h = damp(O.h, g ? 2.5 : 2.1, 3, dt); O.s = damp(O.s ?? 0, 1, 3, dt); const c = E.cam, w = innerWidth, h = innerHeight, wide = w > 820; const ox = wide ? (g ? 195 : -w * 0.2) : 0, oy = wide ? 0 : g ? h * 0.24 : -h * 0.02; c.position.set(b.x + Math.sin(O.a) * O.d * (wide ? 1 : g ? 2.1 : 1.35), O.h, b.z + Math.cos(O.a) * O.d * (wide ? 1 : g ? 2.1 : 1.35)); c.fov = 42; c.setViewOffset(w, h, ox, oy, w, h); c.lookAt(b.x, 0.75, b.z); c.updateProjectionMatrix(); E.post.boost = 0; E.time += dt; E.simTime = E.time; E.render(dt, [b], b, 0, 0); c.clearViewOffset(); this.sound.update(null, [], null, false, '');
     }
   }
-  loop(now) { requestAnimationFrame((t) => this.loop(t)); if (this.busy || this.manual) return; const ms = now - (this.last || now); this.last = now; if (ms <= 0) return; this.step(Math.min(ms / 1000, 0.05)); if (!this.paused) this.eng.adapt(ms); }
+  loop(now) {
+    requestAnimationFrame((t) => this.loop(t)); const E = this.eng, raw = now - (this.raf || now); this.raf = now; if (this.busy || this.manual) { this.last = now; return; }
+    // Learn the screen's refresh time, then draw on every 2nd or 3rd refresh of a fast screen: an even 60 to 90 looks smoother than an uneven 100.
+    if (raw > 3 && raw < 40) { (this.rs ??= []).push(raw); if (this.rs.length >= 90) { this.rs.sort((a, b) => a - b); this.period = clamp(this.rs[22], 4, 17); this.rs = []; } }
+    this.skip = (this.skip || 0) + 1; const every = E.capped ? Math.max(1, Math.ceil(1000 / (this.period || 16.7) / 92)) : 1; if (this.skip < every) return; this.skip = 0;
+    const ms = now - (this.last || now); this.last = now; if (ms <= 0) return; const target = (this.period || 16.7) * every; this.sm = ms > target * 1.4 ? ms : (this.sm || ms) + (ms - (this.sm || ms)) * 0.25; // even out timer jitter
+    this.step(Math.min(this.sm / 1000, 0.08)); if (!this.paused && !document.hidden) E.adapt(ms, target);
+  }
 }
 export async function boot() { const a = window.__game = new App(); await a.menu('home'); a.save.cloud(() => { if (a.mode === 'menu') { a.showBoat(a.save.build); a.ui.home(); a.applySettings(); } }); requestAnimationFrame((t) => a.loop(t)); }

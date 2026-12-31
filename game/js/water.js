@@ -43,8 +43,8 @@ class Wake {
     this.scene = new THREE.Scene(); this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat)); this.scene.children[0].frustumCulled = false; this.cam = new THREE.Camera(); this.clear();
   }
   clear() { const t = this.r.getRenderTarget(); for (const q of [this.a, this.b]) { this.r.setRenderTarget(q); this.r.setClearColor(0, 1); this.r.clear(); } this.r.setRenderTarget(t); }
-  update(dt, x, z, boats) {
-    this.acc = Math.min(this.acc + dt, 0.05); const step = 1 / 60, px = WAKE_SIZE / this.res, old = this.r.getRenderTarget(); let first = true;
+  update(dt, x, z, boats, steps) {
+    this.acc = steps == null ? Math.min(this.acc + dt, 0.05) : Math.min(steps, 3) / 60 + 1e-5; const step = 1 / 60, px = WAKE_SIZE / this.res, old = this.r.getRenderTarget(); let first = true;
     while (this.acc >= step) {
       this.acc -= step; const nx = Math.round(x / px) * px, nz = Math.round(z / px) * px;
       this.u.uShift.value.set(first ? (nx - this.center.x) / WAKE_SIZE : 0, first ? (nz - this.center.y) / WAKE_SIZE : 0); if (first) this.center.set(nx, nz); first = false;
@@ -77,7 +77,7 @@ export class Water {
     for (let i = 0; i < R - 1; i++) for (let j = 0; j < S; j++) { const a = 1 + i * S + j, b = 1 + i * S + (j + 1) % S; idx.push(a, b, a + S, b, b + S, a + S); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
     this.mat = new THREE.ShaderMaterial({
-      uniforms: u, fog: false,
+      uniforms: u, fog: false, defines: q.lite ? { LITE: 1 } : {},
       vertexShader: /* glsl */`
       varying vec3 vW; varying vec4 vR; varying float vH; uniform vec2 uCenter,uWakeC; uniform float uTime; uniform mat4 uRefM; uniform sampler2D uFieldTex,tWake; uniform vec4 uFieldBox; ${SWELL_GLSL}
       void main(){ vec3 p=position; p.xz+=uCenter; float dist=length(position.xz); vec4 f=texture2D(uFieldTex,(p.xz-uFieldBox.xy)*uFieldBox.zw); float k=smoothstep(.1,3.,-f.r)*smoothstep(1400.,250.,dist);
@@ -92,8 +92,13 @@ export class Water {
         // two-phase flow map keeps the current running along the river bends
         vec2 fl=F.gb*uFlow; float ph=t*.45, p0=fract(ph), p1=fract(ph+.5), wt=abs(p0*2.-1.); vec2 o0=fl*(p0-.5)*2.2, o1=fl*(p1-.5)*2.2;
         vec2 n; float rough,foamT,cau;
+        #ifdef LITE
+        { vec2 a=P-o0,b=P-o1+7.3,w1=vec2(t*.035,t*.021); n=mix(nm(a/7.5+w1),nm(b/7.5+w1),wt)+nm(P.yx/3.1+vec2(-t*.05,t*.043)).yx*.7;
+          vec4 r=texture2D(tR,P/11.+t*.008); rough=r.r; foamT=mix(r.g,mix(texture2D(tR,a/3.9+.31).g,texture2D(tR,b/3.9+.31).g,wt),.62); cau=texture2D(tR,P/6.+t*.021).b*.8; }
+        #else
         { vec2 a=P-o0,b=P-o1+7.3; vec2 A=nm(a/7.5+vec2(t*.035,t*.021))+nm(a.yx/3.1+vec2(-t*.05,t*.043)).yx*.7, B=nm(b/7.5+vec2(t*.035,t*.021))+nm(b.yx/3.1+vec2(-t*.05,t*.043)).yx*.7; n=mix(A,B,wt);
-          vec4 r=mix(texture2D(tR,a/11.+t*.008),texture2D(tR,b/11.+t*.008),wt); rough=r.r; foamT=mix(r.g,texture2D(tR,a/3.9+.31).g,.62); cau=min(texture2D(tR,a/6.+t*.021).b,texture2D(tR,a/5.1-t*.017).b*1.2+.1); }
+          vec4 r=mix(texture2D(tR,a/11.+t*.008),texture2D(tR,b/11.+t*.008),wt); rough=r.r; foamT=mix(r.g,mix(texture2D(tR,a/3.9+.31).g,texture2D(tR,b/3.9+.31).g,wt),.62); cau=min(texture2D(tR,a/6.+t*.021).b,texture2D(tR,a/5.1-t*.017).b*1.2+.1); }
+        #endif
         n+=nm(P/38.+vec2(t*.009,-t*.007))*1.1; float gust=texture2D(uNoise,P*.0021+t*.0012).r; n*=uChop*(.42+.95*gust)*mix(1.,.42,smoothstep(30.,700.,dist));
         if(uRain>0.) n+=(nm(P*.9+vec2(t*1.9,t*2.7))+nm(P*1.3-vec2(t*2.3,t*1.7)))*.22*uRain*smoothstep(90.,5.,dist);
         float sk=smoothstep(.1,3.,-F.r)*smoothstep(1400.,250.,dist); vec2 slope=swell(P,t).yz*sk-n*.17;
@@ -140,8 +145,8 @@ export class Water {
     // oblique near plane clips everything under the surface
     const pl = this.plane.setFromNormalAndCoplanarPoint(n, new THREE.Vector3(0, -0.12, 0)).applyMatrix4(v.matrixWorldInverse), c = new THREE.Vector4(pl.normal.x, pl.normal.y, pl.normal.z, pl.constant), e = v.projectionMatrix.elements, q = new THREE.Vector4();
     q.x = (Math.sign(c.x) + e[8]) / e[0]; q.y = (Math.sign(c.y) + e[9]) / e[5]; q.z = -1; q.w = (1 + e[10]) / e[14]; c.multiplyScalar(2 / c.dot(q)); e[2] = c.x; e[6] = c.y; e[10] = c.z + 1; e[14] = c.w;
-    v.projectionMatrixInverse.copy(v.projectionMatrix).invert(); v.layers.mask = 1;
+    v.projectionMatrixInverse.copy(v.projectionMatrix).invert(); v.layers.mask = 1 | 4; // layer 2: light trees, for the mirror only
     const old = this.r.getRenderTarget(); this.mesh.visible = false; this.r.setRenderTarget(this.rt); this.r.clear(); this.r.render(scene, v); this.mesh.visible = true; this.r.setRenderTarget(old);
   }
-  update(dt, cam, focus, boats) { this.u.uCenter.value.set(cam.position.x, cam.position.z); this.u.uEye.value.copy(cam.position); this.wake.update(dt, focus.x, focus.z, boats); this.u.tWake.value = this.wake.a.texture; }
+  update(dt, cam, focus, boats, steps) { this.u.uCenter.value.set(cam.position.x, cam.position.z); this.u.uEye.value.copy(cam.position); this.wake.update(dt, focus.x, focus.z, boats, steps); this.u.tWake.value = this.wake.a.texture; }
 }

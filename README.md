@@ -65,3 +65,10 @@ There is no build step and there are no image, model or sound files. Everything 
 - Progress is saved in the player's browser. Clearing site data clears the career.
 - If the game runs slowly, choose Low or Medium under Settings and controls. The game also lowers its resolution by itself to hold a smooth frame rate.
 - The sky light is a high dynamic range sky generated for each course, not a photographed HDRI file.
+
+## Performance
+
+- The race runs at a steady 60 steps a second and the picture is drawn in between those steps, so motion stays even on any screen.
+- The first graphics level is picked from the graphics card's name. If frames still come late, the game lowers its own drawing load one step at a time.
+- Fast screens are held to an even 60 to 90 frames a second. Turn off "Steady frame rate" in Settings to remove the limit.
+- Levels are in `QUALITY` in `game/js/engine.js`. "Show frame rate" in Settings shows speed, size, level and graphics card.

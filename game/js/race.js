@@ -18,7 +18,16 @@ export class Race {
       const b = r ? new Boat({ ...newBuild(r.hull), ...r, hull: r.hull, parts: { engine: Math.round(o.tier * 5), prop: 1, rudder: Math.round(o.tier * 3), hull: Math.round(o.tier * 4), nitro: Math.round(o.tier * 4) } }, { stats: rivalStats(r, o.tier, o.diff, o.base, o.ease), name: r.name, id: r.id, skill: r.skill }) : new Boat(o.build, { player: true, name: 'You' });
       const row = i >> 1, lat = (i % 2 ? -1 : 1) * Math.min(6.5, this.T.hw * 0.3), back = 9 + row * 11 + (i % 2) * 4.5; b.place(this.T, this.T.start - back, lat); b.prog = -back; b.bias = (this.r() - 0.5) * 7; b.ph = this.r() * 9; b.avoid = 0; this.boats.push(b); this.e.scene.add(b.mesh); if (b.isPlayer) this.me = b;
     });
-    this.cp = new THREE.Vector3(); this.ct = new THREE.Vector3(); this.cd = 0; this.camInit = false; this.rank();
+    this.cp = new THREE.Vector3(); this.ct = new THREE.Vector3(); this.cd = 0; this.camInit = false; this.rank(); this.ps = this.boats.map(() => new Float64Array(12)); this.cs = { p: new THREE.Vector3(), q: new THREE.Quaternion(), f: 60, p0: new THREE.Vector3(), q0: new THREE.Quaternion(), f0: 60, n: 0 };
+  }
+  // The simulation runs at a steady 60 steps a second. keep() stores each step and blend() draws in between, so motion is even at any refresh rate.
+  keep() {
+    this.boats.forEach((b, i) => { const s = this.ps[i], m = b.mesh; for (let k = 0; k < 6; k++) s[k] = s[k + 6]; s[6] = m.position.x; s[7] = m.position.y; s[8] = m.position.z; s[9] = m.rotation.x; s[10] = m.rotation.y; s[11] = m.rotation.z; if (!this.cs.n || Math.abs(s[6] - s[0]) + Math.abs(s[8] - s[2]) > 6) for (let k = 0; k < 6; k++) s[k] = s[k + 6]; });
+    const c = this.e.cam, S = this.cs; S.p0.copy(S.p); S.q0.copy(S.q); S.f0 = S.f; S.p.copy(c.position); S.q.copy(c.quaternion); S.f = c.fov; if (!S.n || S.cut || S.p.distanceTo(S.p0) > 6) { S.p0.copy(S.p); S.q0.copy(S.q); S.f0 = S.f; } S.cut = !this.camInit; S.n++;
+  }
+  blend(a) {
+    if (!this.cs.n) return; this.boats.forEach((b, i) => { const s = this.ps[i], m = b.mesh; let h = s[10] - s[4]; h = Math.atan2(Math.sin(h), Math.cos(h)); m.position.set(lerp(s[0], s[6], a), lerp(s[1], s[7], a), lerp(s[2], s[8], a)); m.rotation.set(lerp(s[3], s[9], a), s[4] + h * a, lerp(s[5], s[11], a)); });
+    const c = this.e.cam, S = this.cs; c.position.lerpVectors(S.p0, S.p, a); c.quaternion.slerpQuaternions(S.q0, S.q, a); c.fov = lerp(S.f0, S.f, a); c.updateProjectionMatrix();
   }
   start() { this.state = 'count'; this.count = 3.6; this.lastN = 4; }
   drive(b, dt) { // AI: aim ahead on the racing line, brake for bends, avoid traffic and rocks
@@ -34,7 +43,7 @@ export class Race {
   emit(t, d) { this.o.onEvent?.(t, d); }
   rank() { this.order = [...this.boats].sort((a, b) => (a.finished && b.finished ? a.finished - b.finished : a.finished ? -1 : b.finished ? 1 : b.prog - a.prog)); this.order.forEach((b, i) => { b.pos = i + 1; }); }
   update(dt, input) {
-    const me = this.me, W = this.W, t = this.e.time + dt; this.clock += dt;
+    const me = this.me, W = this.W, t = this.e.simTime + dt; this.clock += dt;
     if (this.state === 'intro' || this.state === 'count') { for (const b of this.boats) { b.input.gas = 0; b.input.steer = 0; b.input.brake = 0; b.input.nitro = b.input.drift = false; } }
     if (this.state === 'count') { this.count -= dt; const n = Math.ceil(this.count); if (n !== this.lastN && n >= 0 && n <= 3) { this.lastN = n; this.emit('count', n); if (n === 0) { this.state = 'race'; if (input.gasSince < 0.55 && input.gas > 0) { me.nitro = Math.min(1, me.nitro + 0.35); me.vx = Math.sin(me.heading) * 9; me.vz = Math.cos(me.heading) * 9; this.emit('toast', ['Perfect start', '+35% nitro']); } } } }
     const run = this.state === 'race' || this.state === 'done';

@@ -9,12 +9,20 @@ import { U, patchProp, TRI_GLSL } from 'game/shared.js';
 import { buildFeatures, bakeCanopy } from 'game/nature.js';
 import { blob, Geo } from 'game/geo.js';
 
+// Fewer, larger leaf cards for trees seen from afar.
+function lightTree(g) {
+  if (g.userData.light) return g.userData.light; const S = g.attributes.aS.array, N = S.length, out = { position: [], normal: [], uv: [], color: [], aS: [] }, P = g.attributes.position.array; let q = 0, cards = 0; for (let i = 0; i < N; i++) if (S[i] < 0.5) cards++; cards /= 6; const keep = clamp(50 / Math.max(1, cards), 0.24, 0.4), grow = Math.pow(1 / keep, 0.42);
+  const copy = (i) => { for (const a in out) { const A = g.attributes[a], z = A.itemSize; for (let k = 0; k < z; k++) out[a].push(A.array[i * z + k]); } };
+  for (let i = 0; i < N;) { if (S[i] >= 0.5) { if ((i / 3 | 0) % 2 === 0 || P[i * 3 + 1] < 5) for (let k = 0; k < 3; k++) copy(i + k); i += 3; continue; } q += keep; if (q >= 1) { q -= 1; const c = [0, 1, 2].map((a) => (P[i * 3 + a] + P[(i + 2) * 3 + a]) / 2), b = out.position.length; for (let k = 0; k < 6; k++) copy(i + k); for (let k = b; k < out.position.length; k++) out.position[k] = c[(k - b) % 3] + (out.position[k] - c[(k - b) % 3]) * grow; } i += 6; }
+  const o = new THREE.BufferGeometry(); for (const a in out) o.setAttribute(a, new THREE.Float32BufferAttribute(out[a], g.attributes[a].itemSize)); return g.userData.light = o;
+}
+
 const OPEN = ['beach', 'arctic', 'ruins', 'bayou'];
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
 const CRATES = ['#b23a2a', '#24617f', '#c78a2c', '#4f7446', '#8b9194', '#6a3b63', '#d6d2c6', '#1f8a8a'];
 
 export class World {
-  constructor(m) { this.map = m; this.group = new THREE.Group(); this.disposables = []; this.obstacles = []; this.ramps = []; this.pickups = []; }
+  constructor(m) { this.map = m; this.group = new THREE.Group(); this.disposables = []; this.obstacles = []; this.ramps = []; this.pickups = []; this.lods = []; this.smalls = []; }
 
   async build(q, progress) {
     const m = this.map, tick = async (f, t) => { progress(f, t); await new Promise((r) => setTimeout(r)); };
@@ -28,18 +36,21 @@ export class World {
   }
 
   /* ---- instancing: collected per 240 m cell so off-screen groups are culled ---- */
-  put(key, geo, mat, x, y, z, ry, sx, sy, sz, color, small, rx = 0, rz = 0) {
-    const k = `${key}|${Math.floor(x / 240)}|${Math.floor(z / 240)}`; let c = this.cells.get(k); if (!c) this.cells.set(k, c = { geo, mat, small, m: [], c: [], s: [] });
+  put(key, geo, mat, x, y, z, ry, sx, sy, sz, color, small, rx = 0, rz = 0, tree = false) {
+    const k = `${key}|${Math.floor(x / 200)}|${Math.floor(z / 200)}`; let c = this.cells.get(k); if (!c) this.cells.set(k, c = { geo, mat, small, tree, m: [], c: [], s: [] });
     _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz, 'YXZ')), _s.set(sx, sy, sz)); c.m.push(_m.toArray()); _c.set(color); c.c.push(_c.r, _c.g, _c.b); c.s.push(this.terrain.sun(x, z));
   }
   flush() {
     for (const c of this.cells.values()) {
       const n = c.m.length, g = new THREE.BufferGeometry(); for (const a in c.geo.attributes) g.setAttribute(a, c.geo.attributes[a]); g.boundingSphere = c.geo.boundingSphere;
       g.setAttribute('aSun', new THREE.InstancedBufferAttribute(new Float32Array(c.s), 1)); const im = new THREE.InstancedMesh(g, c.mat, n);
-      for (let i = 0; i < n; i++) im.instanceMatrix.array.set(c.m[i], i * 16); im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(c.c), 3); im.castShadow = im.receiveShadow = true; if (c.small) im.layers.set(1); im.computeBoundingSphere(); this.group.add(im); this.disposables.push(im);
+      for (let i = 0; i < n; i++) im.instanceMatrix.array.set(c.m[i], i * 16); im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(c.c), 3); im.castShadow = im.receiveShadow = true; if (c.small) { im.layers.set(1); this.smalls.push(im); } im.computeBoundingSphere(); this.group.add(im); this.disposables.push(im);
+      if (c.tree) { const L = lightTree(c.geo), h = new THREE.BufferGeometry(); for (const a in L.attributes) h.setAttribute(a, L.attributes[a]); h.boundingSphere = c.geo.boundingSphere; h.setAttribute('aSun', g.attributes.aSun); const lo = new THREE.InstancedMesh(h, c.mat, n); lo.instanceMatrix = im.instanceMatrix; lo.instanceColor = im.instanceColor; lo.boundingSphere = im.boundingSphere; lo.castShadow = lo.receiveShadow = true; this.group.add(lo); this.lods.push([im, lo, im.boundingSphere]); }
     }
     this.cells.clear();
   }
+  // Near groups of trees use the full model; far groups and the mirror image use the light one.
+  lod(cam, dist) { const far = 60 + dist * 1.9; for (const m of this.smalls) m.visible = m.boundingSphere.center.distanceTo(cam) - m.boundingSphere.radius * 0.8 < far; for (const [hi, lo, s] of this.lods) { const near = s.center.distanceTo(cam) - s.radius * 0.8 < dist; hi.layers.set(1); hi.visible = near; lo.layers.set(near ? 2 : 0); } }
   // Keeps large props from overlapping
   free(x, z, r) { const G = 16, a = Math.floor(x / G), b = Math.floor(z / G), w = Math.ceil((r + 30) / G); for (let i = -w; i <= w; i++) for (let j = -w; j <= w; j++) for (const p of this.grid.get((a + i) * 4096 + b + j) || []) if ((p[0] - x) ** 2 + (p[1] - z) ** 2 < Math.max(r, p[2]) ** 2) return false; return true; }
   take(x, z, r) { const k = Math.floor(x / 16) * 4096 + Math.floor(z / 16); (this.grid.get(k) || this.grid.set(k, []).get(k)).push([x, z, r]); }
@@ -55,7 +66,7 @@ export class World {
       if (!K.small && !K.dense && K.gap < 12 && noise(x * 0.012 + 50, z * 0.012) < -0.12 && r() < 0.75) continue; // leave clearings so growth looks natural
       const i = (r() * K.geo.length) | 0, y = K.atWater ? 0 : h - (K.sink || 0) * sc, face = Math.atan2(-P.tz * side, P.tx * side), ry = K.face ? face + (name === 'lamp' ? -Math.PI / 2 : (r() - 0.5) * 0.3) : r() * 6.283;
       if (K.bright) _c.set(['#e8482b', '#f2b632', '#2b9fb0', '#f4ead4'][(r() * 4) | 0]); else if (tint) _c.copy(tint[0]).lerp(tint[1], r()).multiplyScalar(0.85 + r() * 0.3); else _c.set('#ffffff').multiplyScalar(0.85 + r() * 0.15); const col = _c.clone(), sy = sc * (0.88 + r() * 0.24), tilt = K.gap < 12 && !K.face && !K.fixed ? 0.07 : 0;
-      this.put(name + i, K.geo[i], K.mat, x, y, z, ry, sc, sy, sc, col, K.small, (r() - 0.5) * tilt, (r() - 0.5) * tilt); if (K.tree) { const B = K.geo[i].boundingBox || (K.geo[i].computeBoundingBox(), K.geo[i].boundingBox); this.trees.push([x, z, Math.min(B.max.x, B.max.z) * sc * 0.9, B.max.y * sy]); } if (K.extra) this.put(name + 'x' + i, K.extra.geo[i], K.extra.mat, x, y, z, ry, sc, sy, sc, '#a9b58c', true); made++;
+      this.put(name + i, K.geo[i], K.mat, x, y, z, ry, sc, sy, sc, col, K.small, (r() - 0.5) * tilt, (r() - 0.5) * tilt, K.tree && !['cactus', 'deadtree'].includes(name)); if (K.tree) { const B = K.geo[i].boundingBox || (K.geo[i].computeBoundingBox(), K.geo[i].boundingBox); this.trees.push([x, z, Math.min(B.max.x, B.max.z) * sc * 0.9, B.max.y * sy]); } if (K.extra) this.put(name + 'x' + i, K.extra.geo[i], K.extra.mat, x, y, z, ry, sc, sy, sc, '#a9b58c', true); made++;
     }
   }
   towers(count) {

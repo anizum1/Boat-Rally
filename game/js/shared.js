@@ -24,19 +24,19 @@ float ign(vec2 p){ return fract(52.9829189*fract(dot(p, vec2(.06711056,.00583715
 float sunShadow1(vec3 wp){ vec4 s=uShadowMat*vec4(wp,1.); vec3 c=s.xyz/s.w; if(c.x<0.||c.x>1.||c.y<0.||c.y>1.||c.z>1.) return 1.; return step(c.z-.0012, upk(texture2D(uShadowMap,c.xy))); }
 float sunShadowSoft(vec3 wp, float rad, float rot){
   vec4 s=uShadowMat*vec4(wp,1.); vec3 c=s.xyz/s.w; if(c.x<.01||c.x>.99||c.y<.01||c.y>.99||c.z>1.) return 1.;
-  float r=0., a=rot*6.2832; for(int i=0;i<14;i++){ float f=(float(i)+.5)/14.; a+=2.39996; vec2 o=vec2(cos(a),sin(a))*sqrt(f)*rad*uShadowTexel; r+=step(c.z-.0012, upk(texture2D(uShadowMap,c.xy+o))); } return r/14.; }
+  float r=0., a=rot*6.2832; for(int i=0;i<9;i++){ float f=(float(i)+.5)/9.; a+=2.39996; vec2 o=vec2(cos(a),sin(a))*sqrt(f)*rad*uShadowTexel; r+=step(c.z-.0012, upk(texture2D(uShadowMap,c.xy+o))); } return r/9.; }
 `;
 
 // Percentage-closer soft shadows for every standard material: sharp at contact, wider with distance.
-export function installSoftShadows() {
+export function installSoftShadows(taps = 9) {
   let s = THREE.ShaderChunk.shadowmap_pars_fragment;
   if (s.includes('pcssShadow')) return;
   s = s.replace('#ifdef USE_SHADOWMAP', `#ifdef USE_SHADOWMAP
-  #define PCSS_N 9
+  #define PCSS_N ${taps}
   float pcssShadow( sampler2D map, vec2 texel, vec3 c, float radius ) {
     float a = fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))))*6.2832, blk = 0., n = 0.;
     for (int i=0;i<PCSS_N;i++){ a += 2.39996; vec2 o = vec2(cos(a),sin(a))*sqrt((float(i)+.5)/float(PCSS_N))*8.*texel; float d = unpackRGBAToDepth(texture2D(map, c.xy+o)); if (d < c.z){ blk += d; n += 1.; } }
-    if (n < 1.) return 1.;
+    if (n < 1.) return 1.; if (n > float(PCSS_N)-.5) return 0.;
     float pen = clamp((c.z - blk/n)*700., .8, 9.)*radius, r = 0.;
     for (int i=0;i<PCSS_N;i++){ a += 2.39996; vec2 o = vec2(cos(a),sin(a))*sqrt((float(i)+.5)/float(PCSS_N))*pen*texel; r += step(c.z, unpackRGBAToDepth(texture2D(map, c.xy+o))); }
     return r/float(PCSS_N);

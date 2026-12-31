@@ -59,7 +59,8 @@ export async function buildTerrain(m, track, q, progress) {
     extraPars: `varying float vAO; uniform sampler2D tRock,tSoil; uniform vec3 cShore,cA,cB,cR,cR2; uniform vec4 uG; vec3 gN; float gR, gC; vec3 gE; ${TRI_GLSL}`,
     color: `{ vec3 P=vWP, G=normalize(vWNg); float dist=length(cameraPosition-P), fine=smoothstep(260.,30.,dist);
       float n1=texture2D(uNoise,P.xz*.0031).r, n2=texture2D(uNoise,P.xz*.019).g, n3=texture2D(uNoise,P.xz*.11).r;
-      float rk=smoothstep(.16,.42,1.-G.y+(n2-.5)*.26); vec3 wn=G; vec2 r1=triRelief(tRock,P/19.,G,mix(.35,1.,rk)*.95,wn), r2=triRelief(tRock,P/4.7,G,rk*.7*fine,wn); vec4 so=texture2D(tSoil,P.xz/5.5), s2=texture2D(tSoil,P.xz/1.4);
+      float rk=smoothstep(.16,.42,1.-G.y+(n2-.5)*.26); vec3 wn=G; vec2 r1=triRelief(tRock,P/19.,G,mix(.35,1.,rk)*.95,wn), r2=vec2(.5,1.); vec4 so=texture2D(tSoil,P.xz/5.5), s2=vec4(.5,.5,.5,1.); if(fine>.003){ if(rk>.01) r2=triRelief(tRock,P/4.7,G,rk*.7*fine,wn); if(rk<.99) s2=texture2D(tSoil,P.xz/1.4); } // close-up detail only where it can be seen
+     
       wn+=(1.-rk)*fine*vec3(so.x+s2.x-1.,0.,so.y+s2.y-1.)*1.1;
       float band=texture2D(uNoise,vec2(P.y*.0105+n1*.09,.37)).r*.55+texture2D(uNoise,vec2(P.y*.043+n2*.05,.71)).g*.45; float st=smoothstep(.34,.66,band);
       vec3 rock=mix(cR,cR2,mix(r1.x*.75+n2*.3-.05,st,uG.x)); rock=mix(rock,rock*vec3(1.12,.9,.8),uG.x*smoothstep(.55,.75,texture2D(uNoise,vec2(P.y*.022,.13)).r)); rock*=.62+.55*r1.x+.28*(r2.x-.5)*fine;
@@ -78,12 +79,12 @@ export async function buildTerrain(m, track, q, progress) {
     if (top < -0.9) continue; // fully under water: the water shader draws the bed itself
     for (let b = 0; b < hb; b++) for (let a = 0; a < wa; a++) { const k = b * (wa + 1) + a; if (Math.max(pos[k * 3 + 1], pos[k * 3 + 4], pos[(k + wa + 1) * 3 + 1], pos[(k + wa + 2) * 3 + 1]) < -1) continue; idx.push(k, k + wa + 1, k + 1, k + 1, k + wa + 1, k + wa + 2); }
     const ge = new THREE.BufferGeometry(); ge.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); ge.setAttribute('normal', new THREE.Float32BufferAttribute(no, 3)); ge.setAttribute('aData', new THREE.Float32BufferAttribute(da, 2)); ge.setIndex(idx); ge.computeBoundingSphere();
-    const me = new THREE.Mesh(ge, mat); me.receiveShadow = true; me.castShadow = !flat; group.add(me);
+    const me = new THREE.Mesh(ge, mat); me.receiveShadow = true; me.castShadow = !flat; me.renderOrder = 3; group.add(me); // drawn after props and water, so hidden ground costs nothing
   }
   // Distant land beyond the detailed grid
   { const S = 64, E = 3300, n = Math.ceil(2 * E / S), pos = [], no = [], da = [], idx = [], hh = (x, z) => landHeight(m, x, z, 330, cx, cz) - 1.5, inside = (x, z) => x > x0 + S && x < x1 - S && z > z0 + S && z < z1 - S;
     for (let b = 0; b <= n; b++) for (let a = 0; a <= n; a++) { const x = cx - E + a * S, z = cz - E + b * S, y = hh(x, z), nx = (hh(x - 20, z) - hh(x + 20, z)) / 40, nz = (hh(x, z - 20) - hh(x, z + 20)) / 40, k = 1 / Math.hypot(nx, 1, nz); pos.push(x, y, z); no.push(nx * k, k, nz * k); da.push(0.9, 1); }
     for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) { const k = b * (n + 1) + a, x = pos[k * 3], z = pos[k * 3 + 2]; if (inside(x, z) && inside(x + S, z + S)) continue; if (Math.max(pos[k * 3 + 1], pos[k * 3 + 4], pos[(k + n + 1) * 3 + 1], pos[(k + n + 2) * 3 + 1]) < -1) continue; idx.push(k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2); }
-    if (idx.length) { const ge = new THREE.BufferGeometry(); ge.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); ge.setAttribute('normal', new THREE.Float32BufferAttribute(no, 3)); ge.setAttribute('aData', new THREE.Float32BufferAttribute(da, 2)); ge.setIndex(idx); const me = new THREE.Mesh(ge, mat); me.frustumCulled = false; group.add(me); } }
+    if (idx.length) { const ge = new THREE.BufferGeometry(); ge.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); ge.setAttribute('normal', new THREE.Float32BufferAttribute(no, 3)); ge.setAttribute('aData', new THREE.Float32BufferAttribute(da, 2)); ge.setIndex(idx); const me = new THREE.Mesh(ge, mat); me.frustumCulled = false; me.renderOrder = 4; group.add(me); } }
   field.group = group; field.mat = mat; return field;
 }
