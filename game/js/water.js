@@ -1,7 +1,7 @@
 // Water: vertex swell, scrolling normal + roughness maps, planar reflection, depth colour, foam, and a live wake simulation.
 import * as THREE from 'three';
 import { TEX } from 'game/textures.js';
-import { U, SHADOW_GLSL } from 'game/shared.js';
+import { U, SHADOW_GLSL, CANOPY_GLSL } from 'game/shared.js';
 import { rng, smooth } from 'game/noise.js';
 
 const NW = 5;
@@ -65,7 +65,7 @@ export class Water {
     this.vcam = new THREE.PerspectiveCamera(); this.texMat = new THREE.Matrix4(); this.plane = new THREE.Plane();
     const V = (v) => ({ value: v });
     const u = this.u = {
-      uTime: U.uTime, uSunDir: U.uSunDir, uSunCol: U.uSunCol, uAmb: U.uAmb, uShadowMap: U.uShadowMap, uShadowMat: U.uShadowMat, uShadowTexel: U.uShadowTexel, uFieldTex: U.uFieldTex, uFieldBox: U.uFieldBox,
+      uTime: U.uTime, uSunDir: U.uSunDir, uSunCol: U.uSunCol, uAmb: U.uAmb, uShadowMap: U.uShadowMap, uShadowMat: U.uShadowMat, uShadowTexel: U.uShadowTexel, uFieldTex: U.uFieldTex, uFieldBox: U.uFieldBox, uCanopy: U.uCanopy, uFalls: U.uFalls,
       tRef: V(this.rt.texture), uRefM: V(this.texMat), tN: V(TEX.waterNormal), tR: V(TEX.waterRough), tWake: V(null), uWakeC: V(this.wake.center), uNoise: V(TEX.noise), uW: V([]), uA: V([]),
       uDeep: V(new THREE.Color()), uScat: V(new THREE.Color()), uBed: V(new THREE.Color()), uAbs: V(new THREE.Vector3()), uChop: V(1), uRough: V(0.1), uFlow: V(0), uCrest: V(0), uGlow: V(0), uLava: V(0),
       uFogC: V(new THREE.Color()), uFogD: V(0), uCenter: V(new THREE.Vector2()), uRain: V(0), uEye: V(new THREE.Vector3()),
@@ -84,8 +84,8 @@ export class Water {
         vH=swell(p.xz,uTime).x*k; p.y=vH; vec2 wu=(p.xz-uWakeC)/${WAKE_SIZE}.+.5; if(dist<60.&&wu.x>0.&&wu.x<1.&&wu.y>0.&&wu.y<1.) p.y+=texture2D(tWake,wu).r*.8;
         vW=p; vR=uRefM*vec4(p.x,0.,p.z,1.); gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,
       fragmentShader: /* glsl */`
-      varying vec3 vW; varying vec4 vR; varying float vH; uniform float uTime,uChop,uRough,uFlow,uCrest,uGlow,uLava,uFogD,uRain; uniform sampler2D tRef,tN,tR,tWake,uNoise,uFieldTex; uniform vec4 uFieldBox;
-      uniform vec3 uSunDir,uSunCol,uAmb,uDeep,uScat,uBed,uAbs,uFogC,uEye; uniform vec2 uWakeC; ${SWELL_GLSL} ${SHADOW_GLSL}
+      varying vec3 vW; varying vec4 vR; varying float vH; uniform float uTime,uChop,uRough,uFlow,uCrest,uGlow,uLava,uFogD,uRain; uniform sampler2D tRef,tN,tR,tWake,uNoise,uFieldTex; uniform vec4 uFalls[4];
+      uniform vec3 uSunDir,uSunCol,uAmb,uDeep,uScat,uBed,uAbs,uFogC,uEye; uniform vec2 uWakeC; ${SWELL_GLSL} ${SHADOW_GLSL} ${CANOPY_GLSL}
       vec2 nm(vec2 uv){ return texture2D(tN,uv).xy*2.-1.; }
       void main(){
         vec3 V=uEye-vW; float dist=length(V); V/=dist; vec2 P=vW.xz; vec4 F=texture2D(uFieldTex,(P-uFieldBox.xy)*uFieldBox.zw); float depth=max(0.,vW.y-F.r), t=uTime;
@@ -100,7 +100,7 @@ export class Water {
         vec2 wu=(P-uWakeC)/${WAKE_SIZE}.+.5; float wf=0.;
         if(wu.x>0.&&wu.x<1.&&wu.y>0.&&wu.y<1.){ vec2 e=vec2(1./512.,0.); slope+=vec2(texture2D(tWake,wu+e.xy).r-texture2D(tWake,wu-e.xy).r,texture2D(tWake,wu+e.yx).r-texture2D(tWake,wu-e.yx).r)*1.15; wf=texture2D(tWake,wu).b; }
         vec3 N=normalize(vec3(-slope.x,1.,-slope.y)); float nv=max(dot(N,V),.02);
-        float sh=min(sunShadowSoft(vW+vec3(0.,.05,0.),3.2,ign(gl_FragCoord.xy)),F.a);
+        float sh=min(sunShadowSoft(vW+vec3(0.,.05,0.),3.2,ign(gl_FragCoord.xy)),F.a); vec2 can=canopyAt(vec3(P.x,0.,P.y),uShadowMat); sh*=1.-can.y;
         // refraction: bed colour seen through absorbing water, with caustics
         vec2 rp=P-V.xz/max(V.y,.25)*depth*.45-n*min(depth,2.)*.35; float bd=max(0.,vW.y-texture2D(uFieldTex,(rp-uFieldBox.xy)*uFieldBox.zw).r), path=bd*(1.+.42/max(V.y,.25));
         vec3 bed=uBed*(.55+.7*texture2D(uNoise,rp*.06).r)*(.72+.45*texture2D(uNoise,rp*.7).g), light=uSunCol*max(uSunDir.y,.12)*sh*.32+uAmb*.6;
@@ -117,7 +117,8 @@ export class Water {
         col+=uSunCol*min(D*fh*nl*.25/max(nv,.12),26.)*sh;
         // foam: shore wash, crests, rapids and wake
         float shore=smoothstep(.62,.02,depth+(gust-.5)*.5+.14*sin(t*1.1+P.x*.12+P.y*.09)), crest=uCrest*smoothstep(.55,1.5,vH-n.x*.5), fast=smoothstep(1.2,3.4,length(fl))*smoothstep(.55,.95,gust+rough*.35)*.45;
-        float fa=clamp(shore*.62+crest*.9+fast+wf*1.1,0.,1.25), foam=smoothstep(1.02-fa,1.42-fa*.9,foamT+.22*rough+.12)*step(.012,fa); foam=clamp(foam+smoothstep(.8,1.3,wf)*.4,0.,.92);
+        float spl=0.; for(int i=0;i<4;i++){ vec4 q=uFalls[i]; if(q.w>0.){ float l=length(P-q.xy)/q.z; spl=max(spl,smoothstep(1.7,.35,l+.18*sin(l*9.-t*5.)+(rough-.5)*.5)); } }
+        float fa=clamp(shore*.62+crest*.9+fast+wf*1.1+spl*1.15,0.,1.25), foam=smoothstep(1.02-fa,1.42-fa*.9,foamT+.22*rough+.12)*step(.012,fa); foam=clamp(foam+smoothstep(.8,1.3,wf)*.4,0.,.92);
         vec3 fc=vec3(.86,.91,.93)*(uSunCol*(.09+.26*nl)*sh+uAmb*.72); fc+=uGlow*vec3(.05,.9,.55)*wf*.9; col=mix(col,fc,foam); col+=uGlow*vec3(.02,.55,.42)*smoothstep(.05,.8,wf)*foamT*1.2;
         if(uLava>0.) col+=vec3(1.,.22,.04)*uLava*shore*smoothstep(.4,.7,texture2D(uNoise,P*.004+.3).r)*.55;
         col=mix(col,uFogC,1.-exp(-uFogD*uFogD*dist*dist)); gl_FragColor=vec4(col,1.); }`,

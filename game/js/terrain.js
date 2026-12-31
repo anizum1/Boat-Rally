@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { TEX } from 'game/textures.js';
 import { U, patchProp, TRI_GLSL } from 'game/shared.js';
+import { shapeLand } from 'game/nature.js';
 import { fbm, ridged, smooth, clamp, lerp } from 'game/noise.js';
 
 const terrace = (v, step, sharp = 0.3) => { const k = v / step, f = Math.floor(k), r = k - f; return (f + smooth(0.5 - sharp, 0.5 + sharp, r) * 0.88 + r * 0.12) * step; };
@@ -33,7 +34,7 @@ export async function buildTerrain(m, track, q, progress) {
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, D = new Float32Array(N).fill(1e9), I = new Int32Array(N).fill(-1), R = 290, rc = Math.ceil(R / cell);
   for (let i = 0; i < track.n; i += 3) { const px = track.x[i], pz = track.z[i], ci = Math.round((px - x0) / cell), cj = Math.round((pz - z0) / cell); for (let b = Math.max(0, cj - rc); b < Math.min(H, cj + rc); b++) for (let a = Math.max(0, ci - rc); a < Math.min(W, ci + rc); a++) { const dx = x0 + a * cell - px, dz = z0 + b * cell - pz, d = dx * dx + dz * dz, k = b * W + a; if (d < D[k]) { D[k] = d; I[k] = i; } } }
   await progress(0.2);
-  const h = new Float32Array(N); for (let b = 0, k = 0; b < H; b++) for (let a = 0; a < W; a++, k++) { D[k] = I[k] < 0 ? 330 : Math.min(330, Math.sqrt(D[k]) - m.hw); h[k] = landHeight(m, x0 + a * cell, z0 + b * cell, D[k], cx, cz); }
+  const h = new Float32Array(N); for (let b = 0, k = 0; b < H; b++) for (let a = 0; a < W; a++, k++) { D[k] = I[k] < 0 ? 330 : Math.min(330, Math.sqrt(D[k]) - m.hw); h[k] = landHeight(m, x0 + a * cell, z0 + b * cell, D[k], cx, cz); if (m.features) h[k] = shapeLand(m.features, track, x0 + a * cell, z0 + b * cell, D[k], h[k]); }
   await progress(0.4);
   const field = { x0, z0, cell, W, H, h, D, I, cx, cz };
   const samp = (arr) => (x, z) => { const u = clamp((x - x0) / cell, 0, W - 1.001), v = clamp((z - z0) / cell, 0, H - 1.001), a = u | 0, b = v | 0, fu = u - a, fv = v - b, k = b * W + a; return (arr[k] * (1 - fu) + arr[k + 1] * fu) * (1 - fv) + (arr[k + W] * (1 - fu) + arr[k + W + 1] * fu) * fv; };
@@ -63,7 +64,7 @@ export async function buildTerrain(m, track, q, progress) {
       float band=texture2D(uNoise,vec2(P.y*.0105+n1*.09,.37)).r*.55+texture2D(uNoise,vec2(P.y*.043+n2*.05,.71)).g*.45; float st=smoothstep(.34,.66,band);
       vec3 rock=mix(cR,cR2,mix(r1.x*.75+n2*.3-.05,st,uG.x)); rock=mix(rock,rock*vec3(1.12,.9,.8),uG.x*smoothstep(.55,.75,texture2D(uNoise,vec2(P.y*.022,.13)).r)); rock*=.62+.55*r1.x+.28*(r2.x-.5)*fine;
       vec3 gr=mix(cA,cB,smoothstep(.3,.72,n1*.55+n2*.5)); gr*=.72+.5*n3+.45*(so.z-.5); float shore=smoothstep(3.6+n2*3.,.9,P.y); gr=mix(gr,cShore*(.8+.4*so.z),shore);
-      vec3 c=mix(gr,rock,rk); float sn=smoothstep(uG.y-12.,uG.y+26.,P.y+(n1-.5)*70.+(r1.x-.5)*24.)*smoothstep(.42,.66,G.y+(r1.x-.5)*.25); if(uG.y<5.) sn=smoothstep(.3,.62,G.y+(r1.x-.5)*.3)*smoothstep(.3,1.3,P.y); c=mix(c,vec3(.86,.9,.96)*(.9+.12*so.z),sn);
+      vec3 c=mix(gr,rock,rk); float sn=smoothstep(uG.y-12.,uG.y+26.,P.y+(n1-.5)*70.+(r1.x-.5)*24.)*smoothstep(.46,.64,G.y+(r1.x-.5)*.13+(n2-.5)*.12); if(uG.y<5.) sn=smoothstep(.3,.62,G.y+(r1.x-.5)*.3)*smoothstep(.3,1.3,P.y); c=mix(c,vec3(.86,.9,.96)*(.9+.12*so.z),sn);
       float wet=smoothstep(1.5+n3*.5,.25,P.y); c*=mix(1.,.5,wet); gR=mix(mix(.93,.78,rk),.26,wet); gR=mix(gR,.55,sn); gC=mix(so.w,r1.y*mix(1.,r2.y,fine),rk); gE=vec3(0.);
       if(uG.z>0.){ float ck=pow(1.-abs(texture2D(uNoise,P.xz*.0082+.2).r*2.-1.+(n3-.5)*.10),34.)*smoothstep(120.,4.,P.y)*smoothstep(.40,.62,n1+.06); float hot=ck*(1.-rk*.6); gE=mix(vec3(1.,.1,.01),vec3(1.,.55,.12),hot)*hot*3.6*(.75+.25*sin(uTime*.9+n2*20.)); c=mix(c,vec3(.02),smoothstep(.0,.2,ck)*.6); }
       gN=normalize(wn); diffuseColor.rgb=c; }`,

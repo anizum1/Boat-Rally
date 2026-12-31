@@ -8,7 +8,13 @@ export const U = {
   uAmb: { value: new THREE.Color(0.3, 0.4, 0.5) },
   uShadowMap: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTexel: { value: 1 / 2048 },
   uFieldTex: { value: null }, uFieldBox: { value: new THREE.Vector4(0, 0, 1, 1) }, // minX, minZ, 1/w, 1/h
+  uCanopy: { value: null }, uSnow: { value: 0 }, uFalls: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, // baked tree shade, snow on foliage, waterfall splash (x, z, radius, strength)
 };
+// Baked tree shade: x = sky blocked by the canopy, y = sun blocked where the live shadow map does not reach.
+export const CANOPY_GLSL = /* glsl */`
+uniform sampler2D uCanopy; uniform vec4 uFieldBox;
+vec2 canopyAt(vec3 p, mat4 sm){ vec2 c=texture2D(uCanopy,(p.xz-uFieldBox.xy)*uFieldBox.zw).rg; vec4 s=sm*vec4(p,1.); vec2 e=abs(s.xy/s.w-.5); c.y*=smoothstep(.40,.49,max(e.x,e.y)); return c; }
+`;
 
 // Soft sun shadow for custom shaders (reads three's packed shadow map with a rotated Poisson disc).
 export const SHADOW_GLSL = /* glsl */`
@@ -49,7 +55,7 @@ vec2 triRelief(sampler2D t, vec3 p, vec3 n, float str, inout vec3 wn){ vec3 w=po
 export function patchProp(mat, o = {}) {
   const sssCol = new THREE.Color(o.sssCol ?? '#ffffff');
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = U.uTime; sh.uniforms.uWind = U.uWind; sh.uniforms.uSssCol = { value: sssCol }; sh.uniforms.uNoise = { value: TEX.noise };
+    sh.uniforms.uTime = U.uTime; sh.uniforms.uWind = U.uWind; sh.uniforms.uSssCol = { value: sssCol }; sh.uniforms.uNoise = { value: TEX.noise }; for (const k of ['uCanopy', 'uFieldBox', 'uShadowMat', 'uSnow']) sh.uniforms[k] = U[k];
     if (o.uniforms) Object.assign(sh.uniforms, o.uniforms);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
       #ifdef USE_INSTANCING
@@ -64,18 +70,19 @@ export function patchProp(mat, o = {}) {
       ${o.wind ? `{ float ph = wp0.x*.11 + wp0.z*.13, k = max(0., transformed.y)*${o.wind.toFixed(4)}; float s = sin(uTime*1.5+ph)+.45*sin(uTime*3.7+ph*2.3+transformed.x*2.); transformed.xz += uWind*k*s*.5; transformed.y += .25*k*sin(uTime*2.9+transformed.x*3.+ph); }` : ''}
       vWP = (modelMatrix*wp0).xyz; vWNg = normalize(mat3(modelMatrix)*wn0); ${o.vert || ''}`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying float vSun; varying vec3 vWP; varying vec3 vWNg; varying vec3 vOP; uniform vec3 uSssCol; uniform sampler2D uNoise; uniform float uTime; ${o.extraPars || ''}`)
+      varying float vSun; varying vec3 vWP; varying vec3 vWNg; varying vec3 vOP; uniform vec3 uSssCol; uniform sampler2D uNoise; uniform float uTime; uniform float uSnow; uniform mat4 uShadowMat; ${CANOPY_GLSL} vec2 gCan; ${o.extraPars || ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n ${o.color ?? '{ float nz = texture2D(uNoise, vWP.xz*.09 + vWP.y*.07).r; diffuseColor.rgb *= .74 + .52*nz; }'}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n ${o.rough || ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n ${o.normal || ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n ${o.emissive || ''}`)
-      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= vSun;'))
+      .replace('#include <lights_fragment_begin>', `gCan = canopyAt(vWP, uShadowMat); { float hi = ${o.key === 'terrain' ? '0.' : 'smoothstep(1., 10., vOP.y*CAN_H)'}; gCan *= vec2(1.-hi*.85, 1.-hi*.7); }\n`.replace('CAN_H', o.unit ? '0.+10.' : '1.') + THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= vSun*(1.-gCan.y);'))
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
       ${o.sss ? `#if NUM_DIR_LIGHTS > 0
-      { vec3 L = directionalLights[0].direction, V = geometryViewDir; vec3 raw = directionalLights[0].color*vSun, lit = mix(raw*.3, directLight.color, .75);
+      { vec3 L = directionalLights[0].direction, V = geometryViewDir; vec3 raw = directionalLights[0].color*vSun*(1.-gCan.y), lit = mix(raw*.3, directLight.color, .75);
         float back = pow(saturate(dot(V, -normalize(L + normal*.35))), 3.), wrap = saturate((dot(-normal, L)+.55)/1.55);
         reflectedLight.directDiffuse += lit*uSssCol*diffuseColor.rgb*(back*1.6 + wrap*.42)*${(o.sss * 0.55).toFixed(3)}; }
       #endif` : ''}
+      reflectedLight.indirectDiffuse *= 1.-gCan.x*.62; reflectedLight.indirectSpecular *= 1.-gCan.x*.62;
       ${o.ao || ''}`);
   };
   mat.customProgramCacheKey = () => 'prop' + JSON.stringify([o.key, o.sss, o.wind, o.color, o.emissive]);

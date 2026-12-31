@@ -15,14 +15,16 @@ export const MAPS = [
     set: ['gate'], ramps: 2, rocks: 5, grade: G({ slope: [1.03, 1.0, 1.02], sat: 1.12, shadows: [0.47, 0.5, 0.55], highs: [0.53, 0.51, 0.48] }), weather: null,
   },
   {
-    id: 'colorado', name: 'Colorado River', place: 'Red rock rapids at golden hour', kind: 'sprint', laps: 1, boats: 6, hw: 25,
+    id: 'colorado', name: 'Colorado River', place: 'Snow peaks, glacier and waterfalls', kind: 'sprint', laps: 1, boats: 6, hw: 25,
     pts: [[0, 0], [150, -40], [300, -140], [470, -120], [560, 20], [520, 190], [620, 330], [800, 350], [930, 230], [1080, 140], [1240, 220], [1270, 400], [1160, 540], [1010, 620], [1000, 790], [1130, 910], [1300, 900], [1460, 980], [1500, 1150], [1420, 1300], [1240, 1350]],
-    terrain: { type: 'desert', height: 75 },
-    ground: { shore: '#b98a5c', a: '#b3683c', b: '#c98a55', rock: '#a14c2b', rock2: '#d08a5a', strata: 0.75 },
-    sky: { sun: [70, 22], sunCol: '#ffd3a0', sunI: 5, zenith: '#2c62ac', horizon: '#eccba6', clouds: 0.36, cloudCol: '#ffe9cf', cloudDark: '#b08c86', env: 0.7 },
-    fog: 0.0009, mist: 0.003, water: { deep: '#1c3a35', scatter: '#4d7a5c', absorb: [0.3, 0.17, 0.2], bed: '#a87a50', wave: 0.26, chop: 1.25, rough: 0.12, flow: 5 },
-    props: [['scrub', 1500, { tint: ['#7c8a4c', '#a39a5c'] }], ['cottonwood', 420, { tint: ['#7f9a3a', '#c2a83a'], max: 10 }], ['rock', 520, { tint: ['#a5553a', '#c98a62'] }], ['cactus', 130, { tint: ['#5c7a42', '#77904e'] }]],
-    set: ['arch'], ramps: 3, rocks: 14, grade: G({ slope: [1.08, 1.0, 0.92], sat: 1.12, shadows: [0.48, 0.49, 0.54], highs: [0.55, 0.51, 0.44] }), weather: 'dust',
+    terrain: { type: 'mountain', height: 330, snow: 9 }, snowy: 0.62,
+    // at: metres along the course, side: 1 left bank, -1 right bank
+    features: [{ type: 'falls', at: 689, side: 1, height: 36, water: 10 }, { type: 'falls', at: 1229, side: -1, height: 46, water: 13 }, { type: 'glacier', at: 1571, side: 1 }, { type: 'falls', at: 2293, side: -1, height: 42, water: 11 }, { type: 'falls', at: 3009, side: 1, height: 52, water: 15 }],
+    ground: { shore: '#7b7a76', a: '#4c5a3a', b: '#6d7050', rock: '#5f6266', rock2: '#83868a', strata: 0.15 },
+    sky: { sun: [325, 36], sunCol: '#fff0dc', sunI: 4.6, zenith: '#1f5cad', horizon: '#c3d8ec', clouds: 0.45, cloudCol: '#ffffff', cloudDark: '#94a7bf', env: 0.85 },
+    fog: 0.0006, mist: 0.0018, water: { deep: '#07343f', scatter: '#2a8a8c', absorb: [0.36, 0.1, 0.085], bed: '#7d817a', wave: 0.26, chop: 1.25, rough: 0.12, flow: 5 },
+    props: [['pine', 3000, { tint: ['#2b5230', '#43703a'], max: 120 }], ['rock', 480, { tint: ['#6d7074', '#8c8f92'] }], ['bush', 420, { tint: ['#4b5f35', '#6f7a48'], max: 9 }], ['cabin', 6, {}]],
+    set: ['gate'], ramps: 3, rocks: 14, grade: G({ slope: [1.02, 1.0, 1.02], sat: 1.12, shadows: [0.47, 0.5, 0.55], highs: [0.53, 0.51, 0.48] }), weather: 'snow',
   },
   {
     id: 'beach', name: 'Beach Side', place: 'Turquoise lagoon, palms and a pier', kind: 'loop', laps: 2, boats: 6, hw: 32,

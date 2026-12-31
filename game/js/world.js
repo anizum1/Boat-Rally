@@ -5,7 +5,8 @@ import { buildTerrain } from 'game/terrain.js';
 import { propKit, LANDMARKS, propMat, gantryGeo, rampGeo, buoyGeo, chevronGeo, pickupGeo } from 'game/props.js';
 import { rng, lerp, clamp, noise } from 'game/noise.js';
 import { TEX } from 'game/textures.js';
-import { patchProp, TRI_GLSL } from 'game/shared.js';
+import { U, patchProp, TRI_GLSL } from 'game/shared.js';
+import { buildFeatures, bakeCanopy } from 'game/nature.js';
 import { blob, Geo } from 'game/geo.js';
 
 const OPEN = ['beach', 'arctic', 'ruins', 'bayou'];
@@ -20,9 +21,9 @@ export class World {
     this.track = new Track(m); await tick(0.08, 'Charting the course');
     this.terrain = await buildTerrain(m, this.track, q, async (f) => tick(0.08 + f * 0.6, 'Raising the land')); this.group.add(this.terrain.group);
     await tick(0.55, 'Planting and building'); this.r = rng(m.id.charCodeAt(0) * 977 + m.id.length * 31); this.kit = propKit(); this.cells = new Map(); this.grid = new Map();
-    this.placeSet(); if (['city', 'harbor'].includes(m.terrain.type)) this.quays();
+    this.trees = []; buildFeatures(this); U.uSnow.value = m.snowy || 0; this.placeSet(); if (['city', 'harbor'].includes(m.terrain.type)) this.quays();
     for (const [name, count, o] of m.props) { this.scatter(name, Math.round(count * (this.kit[name].small ? q.density * 0.9 : lerp(q.density, 1, this.kit[name].dense ? 0.15 : 0.45))), o); await tick(0.6 + 0.25 * Math.random(), 'Planting and building'); }
-    this.flush(); if (!m.marina) { this.markers(); this.placeObstacles(); this.placePickups(); }
+    this.canopy = bakeCanopy(this.trees, this.terrain); this.flush(); if (!m.marina) { this.markers(); this.placeObstacles(); this.placePickups(); }
     await tick(0.92, 'Filling the water'); return this;
   }
 
@@ -54,7 +55,7 @@ export class World {
       if (!K.small && !K.dense && K.gap < 12 && noise(x * 0.012 + 50, z * 0.012) < -0.12 && r() < 0.75) continue; // leave clearings so growth looks natural
       const i = (r() * K.geo.length) | 0, y = K.atWater ? 0 : h - (K.sink || 0) * sc, face = Math.atan2(-P.tz * side, P.tx * side), ry = K.face ? face + (name === 'lamp' ? -Math.PI / 2 : (r() - 0.5) * 0.3) : r() * 6.283;
       if (K.bright) _c.set(['#e8482b', '#f2b632', '#2b9fb0', '#f4ead4'][(r() * 4) | 0]); else if (tint) _c.copy(tint[0]).lerp(tint[1], r()).multiplyScalar(0.85 + r() * 0.3); else _c.set('#ffffff').multiplyScalar(0.85 + r() * 0.15); const col = _c.clone(), sy = sc * (0.88 + r() * 0.24), tilt = K.gap < 12 && !K.face && !K.fixed ? 0.07 : 0;
-      this.put(name + i, K.geo[i], K.mat, x, y, z, ry, sc, sy, sc, col, K.small, (r() - 0.5) * tilt, (r() - 0.5) * tilt); if (K.extra) this.put(name + 'x' + i, K.extra.geo[i], K.extra.mat, x, y, z, ry, sc, sy, sc, '#a9b58c', true); made++;
+      this.put(name + i, K.geo[i], K.mat, x, y, z, ry, sc, sy, sc, col, K.small, (r() - 0.5) * tilt, (r() - 0.5) * tilt); if (K.tree) { const B = K.geo[i].boundingBox || (K.geo[i].computeBoundingBox(), K.geo[i].boundingBox); this.trees.push([x, z, Math.min(B.max.x, B.max.z) * sc * 0.9, B.max.y * sy]); } if (K.extra) this.put(name + 'x' + i, K.extra.geo[i], K.extra.mat, x, y, z, ry, sc, sy, sc, '#a9b58c', true); made++;
     }
   }
   towers(count) {
@@ -99,9 +100,9 @@ export class World {
   }
   updatePickups(dt, t, swell, cam) {
     if (!this.pmesh) return; const c = { nitro: 0, coin: 0 };
-    for (const p of this.pickups) { if (!p.on && (p.t -= dt) <= 0) p.on = true; const far = (p.x - cam.x) ** 2 + (p.z - cam.z) ** 2 > 90000; if (!p.on || far) continue; _m.compose(_p.set(p.x, (p.y ?? 1.2) + swell.height(p.x, p.z, t) + Math.sin(t * 2 + p.x) * 0.15, p.z), _q.setFromEuler(_e.set(p.kind === 'nitro' ? 0.35 : 0, t * 2 + p.x, 0)), _s.set(1, 1, 1)); this.pmesh[p.kind].setMatrixAt(c[p.kind]++, _m); }
+    for (const p of this.pickups) { if (!p.on && (p.t -= dt) <= 0) p.on = true; const far = (p.x - cam.x) ** 2 + (p.z - cam.z) ** 2 > 90000, near = (p.x - cam.x) ** 2 + (p.z - cam.z) ** 2 < 42; if (!p.on || far || near) continue; _m.compose(_p.set(p.x, (p.y ?? 1.2) + swell.height(p.x, p.z, t) + Math.sin(t * 2 + p.x) * 0.15, p.z), _q.setFromEuler(_e.set(p.kind === 'nitro' ? 0.35 : 0, t * 2 + p.x, 0)), _s.set(1, 1, 1)); this.pmesh[p.kind].setMatrixAt(c[p.kind]++, _m); }
     for (const k in c) { this.pmesh[k].count = c[k]; this.pmesh[k].instanceMatrix.needsUpdate = true; }
   }
   rampHeight(x, z) { for (const r of this.ramps) { const dx = x - r.x, dz = z - r.z, a = dx * r.tx + dz * r.tz; if (a < -7.2 || a > 7.2) continue; const b = dx * r.tz - dz * r.tx; if (Math.abs(b) < 4.9) return 0.05 + 2.45 * clamp((a + 7) / 14); } return -9; }
-  dispose() { this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); this.terrain.tex.dispose(); this.terrain.mat.dispose(); this.group.removeFromParent(); }
+  dispose() { this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); this.terrain.tex.dispose(); this.canopy?.dispose(); this.fallMat?.dispose(); this.terrain.mat.dispose(); this.group.removeFromParent(); }
 }

@@ -1,28 +1,28 @@
 // Every prop in the game, built from code: trees with subsurface light, rocks, buildings, landmarks.
 import * as THREE from 'three';
 import { TEX } from 'game/textures.js';
-import { patchProp, TRI_GLSL } from 'game/shared.js';
+import { U, patchProp, TRI_GLSL } from 'game/shared.js';
 import { Geo, blob, rng, smooth } from 'game/geo.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
 
 /* ---------- materials ---------- */
 const mats = {};
-const LEAF_MAP = `{ vec4 tx = texture2D(map, vMapUv); if (vS < .5) { vec2 dx=dFdx(vMapUv)*256., dy=dFdy(vMapUv)*256.; tx.a *= 1. + max(0., .5*log2(max(dot(dx,dx),dot(dy,dy))))*.24; diffuseColor *= tx; float nz = texture2D(uNoise, vWP.xz*.045 + vWP.y*.06).r; diffuseColor.rgb *= .62 + .76*nz; }
+const LEAF_MAP = `{ vec4 tx = texture2D(map, vMapUv); if (vS < .5) { vec2 dx=dFdx(vMapUv)*256., dy=dFdy(vMapUv)*256.; tx.a *= 1. + max(0., .5*log2(max(dot(dx,dx),dot(dy,dy))))*.24; diffuseColor *= tx; float nz = texture2D(uNoise, vWP.xz*.045 + vWP.y*.06).r; diffuseColor.rgb *= .62 + .76*nz; if (uSnow > 0.) { float sn = smoothstep(.2,.66,normalize(vWNg).y*.55 + nz*.75 - .28 + vAo*.12)*uSnow; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.84,.89,.97), sn); } }
   else { diffuseColor.rgb = uBark*vAo*(.55 + .8*texture2D(uNoise, vec2(vWP.x*.6+vWP.z*.6, vWP.y*.14)).g); diffuseColor.a = 1.; } }`;
 function leafMat(tex, bark, sss, sssCol, wind) {
   const k = tex + bark; if (mats[k]) return mats[k]; const m = new THREE.MeshStandardMaterial({ map: TEX[tex], alphaTest: 0.45, side: THREE.DoubleSide, vertexColors: true, roughness: 0.72 });
-  patchProp(m, { key: k, sss, sssCol, wind, uniforms: { uBark: { value: new THREE.Color(bark) } }, vertPars: 'attribute float aS; varying float vS; varying float vAo;', vert: 'vS = aS; vAo = color.r;', extraPars: 'varying float vS; varying float vAo; uniform vec3 uBark;',
-    color: '', normal: 'normal = normalize(vNormal);', ao: 'reflectedLight.indirectDiffuse *= vAo; reflectedLight.indirectSpecular *= vAo*vAo*.5;' });
+  patchProp(m, { key: k, sss, sssCol, wind, uniforms: { uBark: { value: new THREE.Color(bark) }, uAmb: U.uAmb }, vertPars: 'attribute float aS; varying float vS; varying float vAo;', vert: 'vS = aS; vAo = color.r;', extraPars: 'varying float vS; varying float vAo; uniform vec3 uBark,uAmb;',
+    color: '', normal: 'normal = normalize(vNormal);', ao: 'reflectedLight.indirectDiffuse += diffuseColor.rgb*uAmb*(.10+.16*saturate(vWNg.y*.5+.5)); reflectedLight.indirectDiffuse *= vAo; reflectedLight.indirectSpecular *= vAo*vAo*.5;' });
   const f = m.onBeforeCompile; m.onBeforeCompile = (s) => { f(s); s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '').replace('#include <color_fragment>', '#include <color_fragment>\n' + LEAF_MAP); }; return mats[k] = m;
 }
 const solid = () => mats.solid ??= patchProp(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }), { key: 'solid', sss: 0.22, vertPars: 'attribute float aS; varying float vE;', vert: 'vE = aS;', extraPars: 'varying float vE;', emissive: 'totalEmissiveRadiance += diffuseColor.rgb*vE;' });
 const glowSkin = () => mats.glow ??= patchProp(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), { key: 'glow', sss: 1.5, vertPars: 'attribute float aS; varying float vE;', vert: 'vE = aS;', extraPars: 'varying float vE;', emissive: 'totalEmissiveRadiance += diffuseColor.rgb*vE*(.85+.15*sin(uTime*2.3+vWP.x*.7+vWP.z));' });
-const rockMat = () => mats.rock ??= patchProp(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }), { key: 'rock', uniforms: { tRock: { value: TEX.rock } }, extraPars: `uniform sampler2D tRock; vec3 gN; vec2 gR; ${TRI_GLSL}`, color: '{ vec3 wn=normalize(vWNg); gR=triRelief(tRock,vWP/5.2,wn,1.05,wn); gN=normalize(wn); diffuseColor.rgb*=.5+.95*gR.x; diffuseColor.rgb*=mix(.55,1.,smoothstep(.1,1.3,vWP.y)); }', normal: 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);', ao: 'reflectedLight.indirectDiffuse*=gR.y; reflectedLight.indirectSpecular*=gR.y; reflectedLight.directDiffuse*=mix(.7,1.,gR.y);' });
+const rockMat = () => mats.rock ??= patchProp(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }), { key: 'rock', uniforms: { tRock: { value: TEX.rock } }, extraPars: `uniform sampler2D tRock; vec3 gN; vec2 gR; ${TRI_GLSL}`, color: '{ vec3 wn=normalize(vWNg); gR=triRelief(tRock,vWP/5.2,wn,1.05,wn); gN=normalize(wn); diffuseColor.rgb*=.5+.95*gR.x; diffuseColor.rgb*=mix(.55,1.,smoothstep(.1,1.3,vWP.y)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.84,.89,.97),uSnow*smoothstep(.5,.75,wn.y+(gR.x-.5)*.3)*smoothstep(.8,1.8,vWP.y)); }', normal: 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);', ao: 'reflectedLight.indirectDiffuse*=gR.y; reflectedLight.indirectSpecular*=gR.y; reflectedLight.directDiffuse*=mix(.7,1.,gR.y);' });
 const iceMat = () => mats.ice ??= patchProp(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32 }), { key: 'ice', sss: 2.4, sssCol: '#5fd0ff', uniforms: { tRock: { value: TEX.rock } }, extraPars: `uniform sampler2D tRock; vec3 gN; vec2 gR; ${TRI_GLSL}`, color: '{ vec3 wn=normalize(vWNg); gR=triRelief(tRock,vWP/9.,wn,.5,wn); gN=normalize(wn); float snow=smoothstep(.45,.75,wn.y+(gR.x-.5)*.3); diffuseColor.rgb*=mix(vec3(.62,.84,.96)*(.7+.5*gR.x),vec3(1.05),snow); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.12,.55,.68),smoothstep(1.6,.0,vWP.y)*.6); }', rough: 'roughnessFactor=mix(.2,.75,smoothstep(.5,.8,vWNg.y));', normal: 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);', ao: 'reflectedLight.indirectDiffuse*=mix(.7,1.,gR.y);' });
 // Tower facades: windows, floor slabs, lit rooms, glass reflections and occlusion in the recesses
 const towerMat = () => mats.tower ??= patchProp(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }), {
-  key: 'tower', vertPars: 'varying vec3 vLP; varying vec3 vLN; varying vec3 vScl; varying float vId;', vert: 'vLP=position; vLN=normal; vScl=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz)); vId=fract(instanceMatrix[3].x*.137+instanceMatrix[3].z*.071);',
+  key: 'tower', unit: true, vertPars: 'varying vec3 vLP; varying vec3 vLN; varying vec3 vScl; varying float vId;', vert: 'vLP=position; vLN=normal; vScl=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz)); vId=fract(instanceMatrix[3].x*.137+instanceMatrix[3].z*.071);',
   extraPars: 'varying vec3 vLP; varying vec3 vLN; varying vec3 vScl; varying float vId; float gGl, gAO; vec3 gEm; float hh(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }',
   color: `{ vec3 q=vLP*vScl; vec3 an=abs(vLN); gGl=0.; gEm=vec3(0.); gAO=mix(.45,1.,smoothstep(0.,14.,q.y)); float dist=length(cameraPosition-vWP);
     if(an.y<.5){ float u=an.x>.5?q.z:q.x; float w=an.x>.5?vScl.z:vScl.x; float sty=floor(vId*4.); float fw=sty<1.?1.9:sty<2.?3.4:sty<3.?1.3:2.6, fh=sty<1.?3.4:3.9; vec2 c=vec2(u/fw,q.y/fh), id=floor(c), f=fract(c); vec2 aa=clamp(fwidth(c)*1.2,.005,.5);
@@ -96,13 +96,13 @@ const S = {
 export function propKit() {
   const L = (t, b, s, c, w) => leafMat(t, b, s, c, w);
   return {
-    pine: { geo: [11, 12, 13].map(pineGeo), mat: L('pine', '#5b4632', 0.9, '#b9d47a', 0.011), dmin: 7, spread: 80, sc: [0.75, 1.7], gap: 3.4, slope: 0.62 },
-    cottonwood: { geo: [21, 22].map((s) => broadGeo(s, { h: 4.6, r: 0.36, limbs: 4, n: 52, rx: 3.6, ry: 2.9, size: 1.25 })), mat: L('leaves', '#6b5640', 1.2, '#d8e070', 0.018), dmin: 3.5, spread: 12, sc: [0.7, 1.3], gap: 5, slope: 0.75 },
-    streettree: { geo: [23, 24].map((s) => broadGeo(s, { h: 3.3, r: 0.2, limbs: 3, n: 36, rx: 2.1, ry: 2, size: 0.95 })), mat: L('leaves', '#4f4437', 1.1, '#cfe070', 0.02), dmin: 5.4, fixed: true, sc: [0.9, 1.2], gap: 9, slope: 0.9 },
-    jungle: { geo: [31, 32, 33].map((s, i) => broadGeo(s, { h: [13, 9, 17][i], r: 0.5, limbs: 5, n: 66, rx: [5.6, 4.6, 7][i], ry: [3.4, 3.8, 3][i], size: 1.9, flare: 1.9, flat: 0.8, lift: 2 })), mat: L('leaves', '#6d6351', 1.35, '#cfe35a', 0.007), dmin: 2.5, spread: 30, sc: [0.7, 1.45], gap: 4, slope: 0.6, dense: true },
-    sakura: { geo: [41, 42, 43].map((s) => broadGeo(s, { h: 3.2, r: 0.42, limbs: 6, n: 78, rx: 4.4, ry: 2.3, size: 1.2, flat: 0.75, bend: 0.7, lift: 1 })), mat: L('blossom', '#4a3a36', 1.5, '#ffc0cc', 0.014), dmin: 3.5, spread: 24, sc: [0.8, 1.5], gap: 6, slope: 0.7 },
-    cypress: { geo: [51, 52, 53].map((s) => { const a = broadGeo(s, { h: 12, r: 0.55, limbs: 5, n: 46, rx: 4, ry: 2, size: 1.5, flare: 2.1, flat: 0.6, lift: 2 }); return a; }), mat: L('leaves', '#6a6154', 0.9, '#a8d890', 0.006), extra: { geo: [51, 52, 53].map((s) => mossGeo(s, 12, 4)), mat: L('moss', '#777', 1.1, '#c8e0a8', 0.012) }, dmin: 1.8, spread: 30, sc: [0.75, 1.4], gap: 5, slope: 0.5, water: true, wmin: -1.5 },
-    palm: { geo: [61, 62, 63].map(palmGeo), mat: L('palm', '#8a7458', 1.25, '#dbe868', 0.012), dmin: 6, spread: 45, sc: [0.8, 1.35], gap: 4.5, slope: 0.7 },
+    pine: { tree: true, geo: [11, 12, 13].map(pineGeo), mat: L('pine', '#5b4632', 0.9, '#b9d47a', 0.011), dmin: 7, spread: 80, sc: [0.75, 1.7], gap: 3.4, slope: 0.62 },
+    cottonwood: { tree: true, geo: [21, 22].map((s) => broadGeo(s, { h: 4.6, r: 0.36, limbs: 4, n: 52, rx: 3.6, ry: 2.9, size: 1.25 })), mat: L('leaves', '#6b5640', 1.2, '#d8e070', 0.018), dmin: 3.5, spread: 12, sc: [0.7, 1.3], gap: 5, slope: 0.75 },
+    streettree: { tree: true, geo: [23, 24].map((s) => broadGeo(s, { h: 3.3, r: 0.2, limbs: 3, n: 36, rx: 2.1, ry: 2, size: 0.95 })), mat: L('leaves', '#4f4437', 1.1, '#cfe070', 0.02), dmin: 5.4, fixed: true, sc: [0.9, 1.2], gap: 9, slope: 0.9 },
+    jungle: { tree: true, geo: [31, 32, 33].map((s, i) => broadGeo(s, { h: [13, 9, 17][i], r: 0.5, limbs: 5, n: 66, rx: [5.6, 4.6, 7][i], ry: [3.4, 3.8, 3][i], size: 1.9, flare: 1.9, flat: 0.8, lift: 2 })), mat: L('leaves', '#6d6351', 1.35, '#cfe35a', 0.007), dmin: 2.5, spread: 30, sc: [0.7, 1.45], gap: 4, slope: 0.6, dense: true },
+    sakura: { tree: true, geo: [41, 42, 43].map((s) => broadGeo(s, { h: 3.2, r: 0.42, limbs: 6, n: 78, rx: 4.4, ry: 2.3, size: 1.2, flat: 0.75, bend: 0.7, lift: 1 })), mat: L('blossom', '#4a3a36', 1.5, '#ffc0cc', 0.014), dmin: 3.5, spread: 24, sc: [0.8, 1.5], gap: 6, slope: 0.7 },
+    cypress: { tree: true, geo: [51, 52, 53].map((s) => { const a = broadGeo(s, { h: 12, r: 0.55, limbs: 5, n: 46, rx: 4, ry: 2, size: 1.5, flare: 2.1, flat: 0.6, lift: 2 }); return a; }), mat: L('leaves', '#6a6154', 0.9, '#a8d890', 0.006), extra: { geo: [51, 52, 53].map((s) => mossGeo(s, 12, 4)), mat: L('moss', '#777', 1.1, '#c8e0a8', 0.012) }, dmin: 1.8, spread: 30, sc: [0.75, 1.4], gap: 5, slope: 0.5, water: true, wmin: -1.5 },
+    palm: { tree: true, geo: [61, 62, 63].map(palmGeo), mat: L('palm', '#8a7458', 1.25, '#dbe868', 0.012), dmin: 6, spread: 45, sc: [0.8, 1.35], gap: 4.5, slope: 0.7 },
     bush: { geo: [71, 72].map(bushGeo), mat: L('leaves', '#666', 1.1, '#d0e070', 0.03), dmin: 3, spread: 45, sc: [0.7, 1.9], gap: 1.8, slope: 0.6, small: true },
     scrub: { geo: [73, 74].map((s) => cardsGeo(s, 4, 0.8, 0.95, 0.6)), mat: L('grass', '#666', 0.9, '#e0dc90', 0.05), dmin: 2.5, spread: 45, sc: [0.7, 1.7], gap: 1.4, slope: 0.6, small: true },
     fern: { geo: [81, 82].map((s) => cardsGeo(s, 5, 1.2, 1.7, 0.8)), mat: L('fern', '#666', 1.3, '#cfe860', 0.04), dmin: 1.2, spread: 20, sc: [0.7, 1.8], gap: 1.4, slope: 0.6, small: true },
@@ -110,8 +110,8 @@ export function propKit() {
     iceberg: { geo: [5, 6, 7].map(S.iceberg), mat: iceMat(), dmin: 9, spread: 90, sc: [4, 15], pow: 1.6, gap: 16, slope: 0, water: true, wmin: -9, white: true, atWater: true },
     iceshard: { geo: [1, 2, 3].map(S.iceshard), mat: iceMat(), dmin: 2, spread: 50, sc: [0.7, 2.6], gap: 3, slope: 0.6, white: true },
     basalt: { geo: [1, 2, 3].map(S.basalt), mat: rockMat(), dmin: 1.5, spread: 30, sc: [0.7, 1.7], gap: 4, slope: 0.3, white: true, shore: true },
-    cactus: { geo: [1, 2, 3].map(S.cactus), mat: solid(), dmin: 9, spread: 50, sc: [0.8, 1.4], gap: 5, slope: 0.8 },
-    deadtree: { geo: [1, 2, 3].map(S.deadtree), mat: solid(), dmin: 4, spread: 50, sc: [0.8, 1.5], gap: 5, slope: 0.6, white: true },
+    cactus: { tree: true, geo: [1, 2, 3].map(S.cactus), mat: solid(), dmin: 9, spread: 50, sc: [0.8, 1.4], gap: 5, slope: 0.8 },
+    deadtree: { tree: true, geo: [1, 2, 3].map(S.deadtree), mat: solid(), dmin: 4, spread: 50, sc: [0.8, 1.5], gap: 5, slope: 0.6, white: true },
     column: { geo: [0, 1, 2].map(S.column), mat: solid(), dmin: 3, spread: 45, sc: [0.8, 1.3], gap: 6, slope: 0.3, white: true, water: true, wmin: -2.6, bed: true },
     temple: { geo: [S.temple()], mat: solid(), dmin: 26, spread: 50, sc: [0.9, 1.25], gap: 60, slope: 0.4, white: true, water: true, wmin: -2.4, bed: true, face: true },
     cabin: { geo: [S.cabin(1)], mat: solid(), dmin: 9, spread: 14, sc: [1, 1.25], gap: 40, slope: 0.8, white: true, face: true },

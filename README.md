@@ -55,6 +55,7 @@ Mountain Range, Colorado River, Beach Side, City Escape, Grand Canyon, Amazon, F
 | `game/js/boat.js` | Boat models and handling |
 | `game/js/race.js` | Rival driving, difficulty, positions and cameras |
 | `game/js/engine.js` | Graphics quality levels |
+| `game/js/nature.js` | Glaciers, waterfalls and the baked tree shade |
 | `game/js/water.js`, `sky.js`, `terrain.js`, `props.js`, `post.js` | The look: water, sky and light, land, trees and buildings, screen effects |
 
 There is no build step and there are no image, model or sound files. Everything is generated in code when a course loads.
