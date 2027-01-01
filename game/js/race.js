@@ -26,7 +26,7 @@ export class Race {
     const c = this.e.cam, S = this.cs; S.p0.copy(S.p); S.q0.copy(S.q); S.f0 = S.f; S.p.copy(c.position); S.q.copy(c.quaternion); S.f = c.fov; if (!S.n || S.cut || S.p.distanceTo(S.p0) > 6) { S.p0.copy(S.p); S.q0.copy(S.q); S.f0 = S.f; } S.cut = !this.camInit; S.n++;
   }
   blend(a) {
-    if (!this.cs.n) return; this.boats.forEach((b, i) => { const s = this.ps[i], m = b.mesh; let h = s[10] - s[4]; h = Math.atan2(Math.sin(h), Math.cos(h)); m.position.set(lerp(s[0], s[6], a), lerp(s[1], s[7], a), lerp(s[2], s[8], a)); m.rotation.set(lerp(s[3], s[9], a), s[4] + h * a, lerp(s[5], s[11], a)); });
+    if (!this.cs.n) return; this.boats.forEach((b, i) => { const s = this.ps[i], m = b.mesh; let h = s[10] - s[4], z = s[11] - s[5]; h = Math.atan2(Math.sin(h), Math.cos(h)); z = Math.atan2(Math.sin(z), Math.cos(z)); m.position.set(lerp(s[0], s[6], a), lerp(s[1], s[7], a), lerp(s[2], s[8], a)); m.rotation.set(lerp(s[3], s[9], a), s[4] + h * a, s[5] + z * a); });
     const c = this.e.cam, S = this.cs; c.position.lerpVectors(S.p0, S.p, a); c.quaternion.slerpQuaternions(S.q0, S.q, a); c.fov = lerp(S.f0, S.f, a); c.updateProjectionMatrix();
   }
   start() { this.state = 'count'; this.count = 3.6; this.lastN = 4; }
@@ -37,9 +37,17 @@ export class Race {
     off = clamp(off, -T.hw + 2.6, T.hw - 2.6); T.at(s2, off, P); let a = Math.atan2(P.x - b.x, P.z - b.z) - Math.atan2(b.vx * 0.55 + Math.sin(b.heading) * (6 + v * 0.45), b.vz * 0.55 + Math.cos(b.heading) * (6 + v * 0.45)); a = Math.atan2(Math.sin(a), Math.cos(a)); I.steer = clamp(-a * 2.7 + Math.sin(this.time * 0.7 + b.ph) * 0.05 * (1.1 - sk), -1, 1);
     let vm = 99; for (let d = 6; d < 24 + v * 1.7; d += 9) { const k = Math.abs(T.at(b.s + d, 0, Q).k) * 0.8 + 1e-4, vc = Math.sqrt((25 + b.stats.grip * 0.13) * (0.72 + sk * 0.36) / k); vm = Math.min(vm, Math.sqrt(vc * vc + 2 * 11 * Math.max(0, d - 6))); }
     I.gas = v < vm ? 1 : 0; I.brake = v > vm + 3.5 ? clamp((v - vm) / 9) : 0; I.drift = Math.abs(I.steer) > 0.8 && v > 24 && sk > 0.8; I.nitro = b.nitro > (b.nitroOn ? 0.03 : 0.45) && vm > b.top * 1.05 && Math.abs(I.steer) < 0.3 && this.time > 3;
-    if (b.id !== 'player' && !b.finished) { const g = this.me.prog - b.prog; b.topMul = 1 + clamp(g / 1100, -0.075, 0.06); } if (v < 4 && this.state === 'race') { b.stuck += dt; if (b.stuck > 2.4) { this.rescue(b); b.stuck = 0; } } else b.stuck = 0;
+    if (b.id !== 'player' && !b.finished) { const g = this.me.prog - b.prog; b.topMul = 1 + clamp(g / 1100, -0.075, 0.06); } if (b.flip > 0) b.stuck = 0; else if (v < 4 && this.state === 'race') { b.stuck += dt; if (b.stuck > 2.4) { this.rescue(b); b.stuck = 0; } } else b.stuck = 0;
   }
   rescue(b) { const s = b.s, prog = b.prog; let lat = clamp(b.lat * 0.4, -T0(this.T), T0(this.T)); for (const o of this.W.obstacles) if (Math.abs(o.s - s) < 14 && Math.abs(o.lat - lat) < o.r + 3) lat = o.lat > 0 ? o.lat - o.r - 5 : o.lat + o.r + 5; b.place(this.T, s, lat); b.prog = prog; const f = 9; b.vx = Math.sin(b.heading) * f; b.vz = Math.cos(b.heading) * f; b.y = 0.6; }
+  // Cheat keys. Returns true when one was used.
+  cheat(c) {
+    const me = this.me, up = this.boats.filter((b) => b !== me && !b.finished && !b.flip), side = (b) => (b.lat >= me.lat ? -1 : 1); if (this.state !== 'race') return false;
+    if (c === 'KeyS') { // the closest rival; boats ahead count as nearer than boats behind
+      const far = (b) => Math.hypot(b.x - me.x, b.z - me.z) * (b.prog >= me.prog ? 1 : 2.5), b = up.sort((p, q) => far(p) - far(q))[0]; if (!b) return false; b.capsize(side(b)); this.emit('toast', ['Flipped', b.name]);
+    } else if (c === 'KeyF') { if (!up.length) return false; up.forEach((b) => b.capsize(side(b))); this.emit('toast', ['Flipped', 'Every rival']); } else if (c === 'KeyT') { me.nitro = 1; this.emit('toast', ['Nitro', 'Tank full']); } else if (c === 'KeyJ') { if (me.air > 0) return false; me.hop(11); } else return false;
+    return true;
+  }
   emit(t, d) { this.o.onEvent?.(t, d); }
   rank() { this.order = [...this.boats].sort((a, b) => (a.finished && b.finished ? a.finished - b.finished : a.finished ? -1 : b.finished ? 1 : b.prog - a.prog)); this.order.forEach((b, i) => { b.pos = i + 1; }); }
   update(dt, input) {

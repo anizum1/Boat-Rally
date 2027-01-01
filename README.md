@@ -31,7 +31,8 @@ Every push to `main` updates the live app. The 3D work runs on the player's own 
 
 | Key | Action |
 | --- | --- |
-| W A S D or arrows | Drive |
+| W A D or arrows | Drive |
+| X or down arrow | Brake |
 | Space | Hold to drift, which refills nitro |
 | Shift | Nitro |
 | C | Change camera |
@@ -40,6 +41,8 @@ Every push to `main` updates the live app. The 3D work runs on the player's own 
 | Esc | Pause |
 
 Gamepads work, and phones get on-screen buttons. Press the throttle just before Go for a flying start.
+
+Cheat keys during a race: S flips the nearest rival, F flips every rival, T fills the nitro tank and J jumps.
 
 ## Courses
 

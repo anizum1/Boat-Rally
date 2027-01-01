@@ -75,15 +75,20 @@ export function boatMesh(b) {
 
 /* ---------- handling ---------- */
 const TMP = {};
+const FLIP = 4.2;
 export class Boat {
   constructor(build, o = {}) {
     this.build = build; this.mesh = boatMesh(build); this.stats = o.stats || statsOf(build); this.name = o.name || 'You'; this.isPlayer = !!o.player; this.id = o.id || 'player'; this.color = build.paint; this.skill = o.skill || 1; this.beam = this.mesh.userData.beam;
     const s = this.stats; this.top = 26 + s.speed * 0.29; this.acc = 9.5 + s.accel * 0.15; this.yaw = 0.92 + s.grip * 0.0062; this.grip = 2.1 + s.grip * 0.03; this.tough = clamp(s.tough / 100, 0.2, 1.1); this.tankTime = 2 + s.nitro * 0.03; this.boost = 0.2 + s.nitro * 0.0016;
-    Object.assign(this, { x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, heading: 0, yawRate: 0, pitch: 0, roll: 0, air: 0, nitro: 0.35, nitroOn: false, drift: 0, driftCharge: 0, idx: -1, s: 0, lat: 0, prog: 0, lap: 0, finished: 0, input: { steer: 0, gas: 0, brake: 0, drift: false, nitro: false }, hit: 0, land: 0, surf: 0, stuck: 0, topMul: 1, coins: 0, airTotal: 0, hits: 0, steerVis: 0, kick: 0 });
+    Object.assign(this, { x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, heading: 0, yawRate: 0, pitch: 0, roll: 0, air: 0, nitro: 0.35, nitroOn: false, drift: 0, driftCharge: 0, idx: -1, s: 0, lat: 0, prog: 0, lap: 0, finished: 0, input: { steer: 0, gas: 0, brake: 0, drift: false, nitro: false }, hit: 0, land: 0, surf: 0, stuck: 0, topMul: 1, coins: 0, airTotal: 0, hits: 0, steerVis: 0, kick: 0, flip: 0, flipRoll: 0, flipDir: 1 });
   }
   get speed() { return Math.hypot(this.vx, this.vz); }
   place(track, s, lat) { const P = track.at(s, lat, TMP); this.x = P.x; this.z = P.z; this.heading = P.heading; this.vx = this.vz = this.vy = 0; this.idx = P.i; this.s = s; this.lat = lat; this.yawRate = 0; }
+  // Cheats. hop() throws the boat in the air; capsize() also rolls it over, and it rights itself after FLIP seconds.
+  hop(v) { this.y = Math.max(this.y, this.surf) + 0.1; this.vy = v; this.jump = true; }
+  capsize(dir) { this.flip = FLIP; this.flipDir = dir; this.stuck = 0; this.hop(8.5); }
   step(dt, W, t) {
+    if (this.flip > 0) { this.flip = Math.max(0, this.flip - dt); const q = FLIP - this.flip; this.flipRoll = this.flipDir * Math.PI * (smooth(0, 1, q) + smooth(FLIP - 0.9, FLIP, q)); Object.assign(this.input, { gas: 0, brake: 0, steer: 0, nitro: false, drift: false }); this.vx -= this.vx * 1.5 * dt; this.vz -= this.vz * 1.5 * dt; if (!this.flip) this.flipRoll = 0; }
     const I = this.input, T = W.track, sw = W.swell; this.hit = Math.max(0, this.hit - dt * 3); this.land = Math.max(0, this.land - dt * 3);
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading); let vf = this.vx * fx + this.vz * fz, vl = this.vx * fz - this.vz * fx; const wet = this.air < 0.1, v = Math.abs(vf);
     // nitro
@@ -111,7 +116,7 @@ export class Boat {
     const slope = Math.atan2(hb - hs, 2 * L), tilt = Math.atan2(hl - hr, 2 * B), ac = clamp((I.gas - I.brake * 1.4) * (1 - v / top), -1, 1), pt = this.air > 0.12 ? clamp(this.vy * 0.028, -0.28, 0.3) : slope * 0.85 + 0.035 + ac * 0.085 + this.kick * 0.045 + Math.sin(t * 13 + this.x) * 0.006 * smooth(20, 50, v), lean = -this.yawRate * 0.34 * smooth(5, 25, v);
     this.pitch = damp(this.pitch, pt, 7, dt); this.roll = damp(this.roll, (this.air > 0.12 ? 0 : tilt * 0.6) - lean * -1, 6, dt); this.steerVis = damp(this.steerVis, I.steer, 8, dt);
   }
-  sync(W) { const m = this.mesh; m.position.set(this.x, this.y, this.z); m.rotation.set(-this.pitch, this.heading, this.roll); m.userData.u.uBSun.value = W.terrain ? W.terrain.sun(this.x, this.z) : 1; }
+  sync(W) { const m = this.mesh; m.position.set(this.x, this.y + 0.6 * (1 - Math.cos(this.flipRoll)) / 2, this.z); m.rotation.set(-this.pitch, this.heading, this.roll + this.flipRoll); m.userData.u.uBSun.value = W.terrain ? W.terrain.sun(this.x, this.z) : 1; }
   local(a, b, c, out) { const s = Math.sin(this.heading), k = Math.cos(this.heading); return out.set(this.x + s * a + k * b, this.y + c + a * Math.sin(this.pitch), this.z + k * a - s * b); }
 }
 // Boats bump as two circles each
