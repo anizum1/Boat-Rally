@@ -1,7 +1,7 @@
 // Career save: kept in this browser, and in the page's private cloud store when the host offers one.
 import { newBuild } from 'game/parts.js';
 const KEY = 'boat-rally-v1';
-export const fresh = () => ({ v: 1, credits: 600, progress: 0, results: {}, best: {}, hull: 'skiff', hulls: { skiff: newBuild('skiff') }, cosm: ['decal:none', 'decal:stripe', 'finish:gloss', 'wing:none', 'light:none'], wins: 0, races: 0, told: {}, fails: {}, updated: 0, set: { quality: '', diff: 'normal', sfx: 0.8, music: 0.5, blur: true, shake: true, cam: 0, fps: false, cap: true, save: 0 } });
+export const fresh = () => ({ v: 1, credits: 600, progress: 0, results: {}, best: {}, hull: 'skiff', hulls: { skiff: newBuild('skiff') }, cosm: ['decal:none', 'decal:stripe', 'finish:gloss', 'wing:none', 'light:none'], wins: 0, races: 0, told: {}, fails: {}, updated: 0, set: { quality: '', diff: 'normal', sfx: 0.8, music: 0.5, blur: true, shake: true, cam: 0, fps: false, cap: true, funny: true, save: 0 } });
 const fill = (s) => { const f = fresh(); if (!s || typeof s !== 'object' || !s.hulls) return f; const o = { ...f, ...s, set: { ...f.set, ...s.set } }; for (const k in o.hulls) { const b = newBuild(k); o.hulls[k] = { ...b, ...o.hulls[k], hull: k, parts: { ...b.parts, ...o.hulls[k].parts } }; } if (!o.hulls[o.hull]) o.hull = Object.keys(o.hulls)[0]; return o; };
 export class Save {
   constructor() { let s = null; try { s = JSON.parse(localStorage.getItem(KEY)); } catch { /* storage may be blocked */ } this.d = fill(s); this.busy = false; this.dirty = false; this.ready = false; }

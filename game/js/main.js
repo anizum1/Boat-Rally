@@ -28,7 +28,7 @@ class App {
     $('#view').addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.ui.toast('The graphics driver stopped. Reload the page and pick a lower graphics setting.'); });
   }
   setTouch(on) { this.input.touch = on; $('#touch').hidden = !(on && this.mode === 'race' && !this.paused); }
-  applySettings() { const s = this.save.d.set; this.sound.setVol(s.sfx, s.music); if (s.quality && s.quality !== this.eng.qName) { this.eng.setQuality(s.quality); s.save = 0; } this.eng.capped = s.cap !== false; this.eng.post.mbOn = s.blur && !this.rm; if (this.race) this.race.o.reduced = this.rm || !s.shake; }
+  applySettings() { const s = this.save.d.set; this.sound.setVol(s.sfx, s.music); this.sound.funny = s.funny !== false; if (s.quality && s.quality !== this.eng.qName) { this.eng.setQuality(s.quality); s.save = 0; } this.eng.capped = s.cap !== false; this.eng.post.mbOn = s.blur && !this.rm; if (this.race) this.race.o.reduced = this.rm || !s.shake; }
   progress(f, t) { $('#loadBar').style.width = `${clamp(f) * 100}%`; if (t) $('#loadText').textContent = t; }
   async loading(map, name) { this.busy = true; $('#loadMap').textContent = name; this.progress(0.02, 'Getting ready'); $('#load').classList.remove('off'); await new Promise((r) => setTimeout(r, 60)); this.clearRace(); if (this.show) { this.show.mesh.userData.dispose(); this.show = null; } await this.eng.load(map, (f, t) => this.progress(f, t)); }
   loaded() { this.eng.warm(this.race?.boats); this.progress(1, 'Go'); this.acc = 0; this.last = performance.now(); this.busy = false; setTimeout(() => $('#load').classList.add('off'), 120); }

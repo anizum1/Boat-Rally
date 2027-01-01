@@ -44,6 +44,8 @@ Gamepads work, and phones get on-screen buttons. Press the throttle just before 
 
 Cheat keys during a race: S flips the nearest rival, F flips every rival, T fills the nitro tank and J jumps.
 
+Hitting a rock or a side wall plays a Japanese comedy sound. Turn it off in Settings. The sounds are made in `gag()` in `game/js/audio.js`.
+
 ## Courses
 
 Mountain Range, Colorado River, Beach Side, City Escape, Grand Canyon, Amazon, Frostbite Strait, Emberfall Caldera, Sunken Temple, Lantern Lake, Firefly Bayou and Tempest Harbor.
