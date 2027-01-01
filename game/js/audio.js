@@ -1,15 +1,14 @@
 // All sound is synthesised: engines, water, nitro, impacts, weather and a small music sequencer.
 import { clamp, lerp } from 'game/noise.js';
 export class Sound {
-  constructor() { this.vol = { sfx: 0.8, music: 0.5 }; this.ctx = null; this.funny = true; this.gagT = 0; }
+  constructor() { this.vol = { sfx: 0.8, music: 0.5 }; this.ctx = null; this.funny = true; this.cryT = 0; this.lastLine = 99; }
   unlock() {
-    window.speechSynthesis?.getVoices(); // asks the browser to load its voice list early
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; } const C = window.AudioContext || window.webkitAudioContext; if (!C) return; let c; try { c = this.ctx = new C(); } catch { return; }
     const g = (v, d) => { const n = c.createGain(); n.gain.value = v; n.connect(d); return n; }; const comp = c.createDynamicsCompressor(); comp.connect(c.destination); this.master = g(0.9, comp); this.sfx = g(this.vol.sfx, this.master); this.mus = g(this.vol.music * 0.5, this.master);
     const len = c.sampleRate * 2, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; this.nbuf = buf;
     const loop = (type, f, q, v) => { const s = c.createBufferSource(); s.buffer = buf; s.loop = true; const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const gg = g(v, this.sfx); s.connect(fl); fl.connect(gg); s.start(); return { f: fl.frequency, g: gg.gain }; };
     this.water = loop('bandpass', 700, 0.5, 0); this.wind = loop('bandpass', 420, 0.9, 0); this.noz = loop('highpass', 1800, 0.3, 0); this.rain = loop('highpass', 2600, 0.2, 0);
-    this.eng = [this.engine(1), this.engine(0.5), this.engine(0.5)]; this.nextBeat = c.currentTime + 0.1; this.beat = 0;
+    this.eng = [this.engine(1), this.engine(0.5), this.engine(0.5)]; this.nextBeat = c.currentTime + 0.1; this.beat = 0; this.loadVoice();
   }
   engine(v) { const c = this.ctx, lp = c.createBiquadFilter(), g = c.createGain(), pan = c.createStereoPanner ? c.createStereoPanner() : c.createGain(); lp.type = 'lowpass'; lp.frequency.value = 500; lp.Q.value = 1.4; g.gain.value = 0; const o = [['sawtooth', 1, 0.42], ['square', 0.5, 0.34], ['sawtooth', 2.01, 0.12]].map(([t, m, a]) => { const q = c.createOscillator(), h = c.createGain(); q.type = t; q.frequency.value = 50 * m; h.gain.value = a; q.connect(h); h.connect(lp); q.start(); return [q.frequency, m]; }); const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 23; lg.gain.value = 0.16; lfo.connect(lg); const am = c.createGain(); am.gain.value = 0.8; lg.connect(am.gain); lfo.start(); lp.connect(am); am.connect(g); g.connect(pan); pan.connect(this.sfx); return { o, lp: lp.frequency, g: g.gain, pan: pan.pan, lfo: lfo.frequency, v }; }
   setVol(s, m) { this.vol = { sfx: s, music: m }; if (this.ctx) { this.sfx.gain.value = s; this.mus.gain.value = m * 0.5; } }
@@ -17,34 +16,16 @@ export class Sound {
   update(p, others, cam, racing, weather) {
     if (!this.ctx || this.ctx.state !== 'running') return; const t = this.ctx.currentTime, v = p ? p.speed / 55 : 0, on = racing && p; this.setEngine(0, v, on ? p.input.gas : 0, 0, 0, on); const near = on ? others.map((b) => [Math.hypot(b.x - p.x, b.z - p.z), b]).sort((a, b) => a[0] - b[0]).slice(0, 2) : []; for (let i = 0; i < 2; i++) { const n = near[i]; if (n) { const dx = n[1].x - p.x, dz = n[1].z - p.z; this.setEngine(i + 1, n[1].speed / 55, n[1].input.gas, n[0], -(dx * Math.cos(p.heading) - dz * Math.sin(p.heading)) / 14, true); } else this.setEngine(i + 1, 0, 0, 99, 0, false); }
     this.water.g.setTargetAtTime(on ? (p.air > 0.1 ? 0.01 : 0.03 + v * 0.17 + p.drift * 0.12) : 0.022, t, 0.08); this.water.f.setTargetAtTime(500 + v * 1300, t, 0.1); this.wind.g.setTargetAtTime(on ? v * v * 0.16 : 0.008, t, 0.2); this.wind.f.setTargetAtTime(300 + v * 700, t, 0.2); this.noz.g.setTargetAtTime(on ? p.kick * 0.2 : 0, t, 0.05); this.rain.g.setTargetAtTime(weather === 'rain' ? 0.05 : 0, t, 0.5);
-    if (on && p.hits !== this.hitN) { if (p.hits > (this.hitN ?? 0) && this.funny && t > this.gagT) { this.gagT = t + 1.3; this.gag(p.hitOn, p.hit); } this.hitN = p.hits; }
+    if (on && p.hits !== this.hitN) { if (p.hits > (this.hitN ?? 0) && this.funny && t > this.cryT) { this.cryT = t + 0.7 + this.cry(p.hit); } this.hitN = p.hits; }
     if (on && p.hit > 0.9 && !this.hitL) this.thump(0.5 * p.hit, 90, 0.25); this.hitL = on && p.hit > 0.9; if (on && p.land > 0.4 && !this.landL) { this.burst(0.28, 900, 0.5); this.thump(0.4, 60, 0.3); } this.landL = on && p.land > 0.4; this.music(racing);
   }
   tone(f, d, v = 0.2, type = 'triangle', dst = this.sfx, at = 0, slide = 0) { if (!this.ctx) return; const c = this.ctx, t = c.currentTime + at, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(dst); o.start(t); o.stop(t + d + 0.05); }
   burst(v, f, d, dst = this.sfx, at = 0, type = 'bandpass') { if (!this.ctx) return; const c = this.ctx, t = c.currentTime + at, s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.nbuf; fl.type = type; fl.frequency.value = f; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d); s.connect(fl); fl.connect(g); g.connect(dst); s.start(t, Math.random()); s.stop(t + d + 0.02); }
   thump(v, f, d) { this.tone(f, d, v, 'sine', this.sfx, 0, f * 0.4); this.burst(v * 0.5, 500, d * 0.7); }
-  // Japanese variety-show crash gags. Rocks and walls have their own sets, and the same one never plays twice in a row.
-  gag(on = 'wall', hit = 0.5) {
-    const set = on === 'rock' ? ['itai', 'gaan', 'boyon', 'yo'] : ['yo', 'arere', 'boyon', 'chiin'], pick = set.filter((k) => k !== this.lastGag), k = pick[Math.floor(Math.random() * pick.length)]; this.lastGag = k;
-    if (hit <= 0.9) this.thump(0.3, 110, 0.18); this[k](); if (['boyon', 'gaan', 'chiin'].includes(k)) this.shout(); return k;
-  }
-  // Sung vowels: a buzzing tone through three mouth resonances. seq: [vowel, start, length, pitch from, pitch to]
-  voice(seq, v = 0.5) {
-    const c = this.ctx, F = { a: [850, 1350, 2800], i: [300, 2400, 3100], e: [500, 1950, 2700], o: [480, 850, 2600], u: [330, 1250, 2400] }, t0 = c.currentTime + 0.05, end = Math.max(...seq.map((s) => s[1] + s[2])), o = c.createOscillator(), vb = c.createOscillator(), vg = c.createGain(), g = c.createGain(); o.type = 'sawtooth'; vb.frequency.value = 6.5; vg.gain.value = 9; vb.connect(vg); vg.connect(o.frequency); g.gain.setValueAtTime(0.0001, t0);
-    const fl = [1, 0.55, 0.22].map((a, i) => { const f = c.createBiquadFilter(), q = c.createGain(); f.type = 'bandpass'; f.Q.value = [6, 9, 10][i]; f.frequency.setValueAtTime(F[seq[0][0]][i], t0); q.gain.value = a * 2.4; o.connect(f); f.connect(q); q.connect(g); return f.frequency; });
-    for (const [w, at, d, f0, f1] of seq) { const s = t0 + at; o.frequency.setValueAtTime(f0, s); o.frequency.exponentialRampToValueAtTime(f1, s + d); fl.forEach((f, i) => f.setTargetAtTime(F[w][i], s, 0.022)); g.gain.setTargetAtTime(v, s, 0.014); g.gain.setTargetAtTime(0.0001, s + d * 0.84, 0.028); }
-    g.connect(this.sfx); o.start(t0); vb.start(t0); o.stop(t0 + end + 0.25); vb.stop(t0 + end + 0.25);
-  }
-  yo() { this.voice([['i', 0, 0.06, 210, 230], ['o', 0.06, 0.62, 230, 430]], 0.5); this.pon(0.8, 0.5); this.pon(1.0, 0.35); } // kabuki call, then hand drum
-  itai() { this.voice([['i', 0, 0.11, 330, 380], ['a', 0.2, 0.42, 560, 400], ['i', 0.62, 0.2, 400, 300]], 0.5); this.tone(1900, 0.05, 0.2, 'square'); } // "ouch!"
-  arere() { this.voice([['a', 0, 0.12, 300, 340], ...[0, 1, 2, 3].map((i) => ['e', 0.17 + i * 0.13, 0.1, 400 - i * 38, 380 - i * 38])], 0.48); this.pon(0.78, 0.4); } // "oh dear dear dear"
-  pon(at, v) { this.tone(310, 0.22, v, 'sine', this.sfx, at, 480); this.burst(v * 0.4, 1500, 0.04, this.sfx, at); }
-  boyon() { [[0, 0.7, 170], [0.2, 0.6, 210], [0.4, 0.5, 250], [0.56, 0.35, 300]].forEach(([at, v, f]) => { this.tone(f, 0.2, v, 'triangle', this.sfx, at, f * 2.6); this.tone(f * 2, 0.16, v * 0.3, 'square', this.sfx, at, f * 4.4); }); } // rubbery spring
-  gaan() { [98, 103.8, 146.8, 155.6, 196].forEach((f) => { this.tone(f, 1.6, 0.34, 'sawtooth', this.sfx, 0, f * 0.84); this.tone(f * 2, 1.2, 0.18, 'triangle'); }); this.burst(0.35, 260, 0.6, this.sfx, 0, 'lowpass'); } // comic-book shock chord
-  chiin() { [[0, 587], [0.11, 466], [0.22, 440], [0.33, 311]].forEach(([at, f]) => { this.tone(f, 0.18, 0.4, 'sawtooth', this.sfx, at, f * 0.985); this.burst(0.12, 2600, 0.03, this.sfx, at); }); [[1, 0.26], [2.76, 0.12], [5.4, 0.06]].forEach(([m, v]) => this.tone(1174 * m, 1.6, v, 'sine', this.sfx, 0.55)); } // falling shamisen, then a temple bell
-  // A spoken shout on top, when this device has a Japanese voice
-  shout() {
-    try { const S = window.speechSynthesis, vs = S?.getVoices().filter((x) => /^ja/i.test(x.lang)) || [], v = vs.find((x) => x.localService) || vs[0]; if (!v || S.speaking || !this.vol.sfx) return; const L = ['いたっ！', 'うわあ！', 'なんでやねん！', 'やっちゃった！', 'あいたたた！', 'しまった！'], u = new SpeechSynthesisUtterance(L[Math.floor(Math.random() * L.length)]); u.voice = v; u.lang = 'ja-JP'; u.pitch = 1.7; u.rate = 1.25; u.volume = this.vol.sfx; S.speak(u); } catch { /* no speech on this device */ }
+  // A Japanese voice line ("... kudasai!") when the boat hits a rock or wall. The same line never plays twice in a row.
+  async loadVoice() { try { const { CRASH } = await import('game/voice.js'); this.lines = await Promise.all(CRASH.map((l) => this.ctx.decodeAudioData(Uint8Array.from(atob(l.mp3), (x) => x.charCodeAt(0)).buffer))); } catch { this.lines = []; } }
+  cry(hit = 0.5) {
+    if (hit <= 0.9) this.thump(0.3, 110, 0.18); const n = this.lines?.length; if (!n) return 0; let k = Math.floor(Math.random() * (n - 1)); if (k >= this.lastLine) k++; this.lastLine = k; const s = this.ctx.createBufferSource(), g = this.ctx.createGain(); s.buffer = this.lines[k]; g.gain.value = 1.15; s.connect(g); g.connect(this.sfx); s.start(this.ctx.currentTime + 0.08); return s.buffer.duration;
   }
   coin() { this.tone(1180, 0.09, 0.1, 'triangle'); this.tone(1770, 0.2, 0.1, 'triangle', this.sfx, 0.06); } nitro() { this.tone(300, 0.35, 0.16, 'sawtooth', this.sfx, 0, 900); } click() { this.tone(520, 0.06, 0.07, 'triangle'); } buy() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.22, 0.1, 'triangle', this.sfx, i * 0.07)); } beep(go) { this.tone(go ? 880 : 440, go ? 0.7 : 0.22, 0.24, 'square'); } win() { [392, 523, 659, 784, 1046, 1318].forEach((f, i) => this.tone(f, 0.5, 0.14, 'triangle', this.sfx, i * 0.12)); } thunder() { this.burst(0.5, 110, 2.6, this.sfx, 0.25, 'lowpass'); this.burst(0.28, 300, 0.8, this.sfx, 0.2, 'lowpass'); }
   // Bass, drums and a plucked line over four chords, scheduled a little ahead of time

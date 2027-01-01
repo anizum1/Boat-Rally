@@ -44,7 +44,9 @@ Gamepads work, and phones get on-screen buttons. Press the throttle just before 
 
 Cheat keys during a race: S flips the nearest rival, F flips every rival, T fills the nitro tank and J jumps.
 
-Hitting a rock or a side wall plays a Japanese comedy sound. Turn it off in Settings. The sounds are made in `gag()` in `game/js/audio.js`.
+Hitting a rock or a side wall plays a Japanese voice line such as "Yamete kudasai!" Turn it off in Settings. The lines are in `game/js/voice.js`.
+
+**Voice credit:** VOICEVOX:九州そら. Keep this credit if you share the game; the [voice terms](https://zunko.jp/con_ongen_kiyaku.html) require it.
 
 ## Courses
 
